@@ -1,0 +1,47 @@
+---
+type: Playbook
+title: Workflows
+description: Build, deploy, and verification commands for kCalc.
+tags: [build, test, deps]
+---
+
+# Workflows
+
+## Setup
+Prerequisites (JDK 21, Android SDK packages, `ANDROID_HOME`, phone USB debugging, bwrap `paths.conf` entries) are in
+[README.md](../README.md#prerequisites). Run commands from the repo root with the Gradle wrapper.
+
+Agents in the bwrap sandbox need `~/Android/Sdk` (ro), `~/.gradle` (rw) and `~/.android` (rw) in `paths.conf`. If
+one is missing, ask the user to add it rather than working around it. The sandbox can't open USB devices (`nodev`), so
+an adb server started inside it sees no phone: kill it and ask the user to run `! adb devices`, which starts the
+server on the host; sandboxed `adb` then connects to it on port 5037.
+
+## Build and deploy
+- `./gradlew assembleDebug`: build; APK at `app/build/outputs/apk/debug/app-debug.apk`.
+- `./gradlew installDebug`: build and install on the connected phone.
+- `adb shell am start -n com.djnitehawk.kcalc/.MainActivity`: launch after install.
+- Release: pushing a `v*` tag runs `.github/workflows/release.yml`, which signs with the `KEYSTORE_BASE64` /
+  `KEYSTORE_PASSWORD` secrets and publishes a GitHub release; details in [README.md](../README.md#release). Gradle
+  properties drive it: `kcalcVersionName` (from the tag) and `kcalcVersionCode` (workflow run number; renaming the
+  workflow file resets it, breaking updates), and `kcalcKeystore` / `kcalcKeystorePassword` / `kcalcKeyAlias` for
+  signing (locally only in `~/.gradle/gradle.properties`, never the repo; without them `assembleRelease` silently emits
+  `app-release-unsigned.apk`). Never generate, replace, or rotate the release key: updates signed with another key
+  won't install over existing ones.
+
+## Verification
+There are no automated tests, lint, or formatter configs. After a change, `./gradlew assembleDebug` is the minimum
+check (it compiles Kotlin); behavior changes need a manual check on the phone. To run the full listener flow (parse,
+prompt, Add / Ignore) without a real purchase, make a temporary, uncommitted build whose two `KAST_PACKAGE` checks
+in `KastListener` also accept `com.android.shell`, install it, then post
+`adb shell "cmd notification post -t KAST <unique-tag> '\$8.12 spent at Test Cafe'"` (listener access must be
+granted; Add records a real expense). Revert the checks and reinstall afterwards. The Add path alone can be faked on a debug
+build: with kCalc's process dead (`run-as com.djnitehawk.kcalc kill -9 <pid>`, not force-stop, which unbinds the
+listener), add `<boolean name="<id>" value="true" />` to `shared_prefs/kast_prompts.xml` via `run-as`, then
+`am start -n com.djnitehawk.kcalc/.MainActivity -a com.djnitehawk.kcalc.ADD_EXPENSE --ei id <id> --el cents <n>
+--es description <text>` (optional `--el time <ms>`). Back up `shared_prefs/` with `run-as` first: phone data is real.
+
+## Dependencies
+Versions live in `build.gradle.kts` (AGP, Kotlin Compose plugin), `app/build.gradle.kts` (SDK levels, Compose BOM,
+`activity-compose`), and `gradle/wrapper/gradle-wrapper.properties`. Repositories are declared only in
+`settings.gradle.kts` (`FAIL_ON_PROJECT_REPOS`). Newer Compose libraries may require raising `compileSdk` and
+installing that platform with `sdkmanager`.

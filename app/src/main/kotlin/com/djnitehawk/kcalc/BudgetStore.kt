@@ -1,0 +1,274 @@
+package com.djnitehawk.kcalc
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+import java.math.BigDecimal
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.abs
+
+/** Units of [currency] (a [Currency] name) per USD, recorded when an expense is added. */
+data class ExpenseRate(val currency: String, val value: Double)
+
+/**
+ * [rate] is null on entries added before rates were recorded, or when no rate was cached. [category] is a travel
+ * [Category] id, null when uncategorized.
+ */
+data class Expense(
+    val id: String,
+    val cents: Long,
+    val description: String,
+    val time: Long,
+    val rate: ExpenseRate? = null,
+    val category: String? = null,
+)
+
+/**
+ * A travel spending category; [allocated] is its share of the trip total. [icon] is a [CategoryIcon] name picked by
+ * the user, overriding the one detected from [name].
+ */
+data class Category(val id: String, val name: String, val allocated: Long, val icon: String? = null)
+
+/** A [Category]'s [expenses] and their total; [left] goes negative once it's overspent. */
+data class CategorySpend(val category: Category, val spent: Long, val expenses: List<Expense>) {
+    val left get() = category.allocated - spent
+}
+
+/**
+ * [BudgetStore.categoryBreakdown]: each category's spending, expenses in no category, and the [unallocated] pool
+ * (negative when categories claim more than is left).
+ */
+data class CategoryBreakdown(val categories: List<CategorySpend>, val uncategorized: List<Expense>, val unallocated: Long)
+
+/** One quarter of the month in [BudgetStore.weeklyBreakdown]. [end] is inclusive; [spent] totals [expenses]. */
+data class BudgetWeek(val start: LocalDate, val end: LocalDate, val allotment: Long, val spent: Long, val expenses: List<Expense>)
+
+/**
+ * Budget balance and expense log, persisted in SharedPreferences. Amounts are in cents. Home and travel mode each have
+ * their own balance and log; [balance] and [expenses] hold the active one.
+ */
+class BudgetStore private constructor(context: Context) {
+    private val prefs = context.getSharedPreferences("budget", Context.MODE_PRIVATE)
+
+    var travel by mutableStateOf(prefs.getBoolean(KEY_TRAVEL, false))
+        private set
+
+    // Home uses the original keys, so data saved before travel mode existed stays home's.
+    private val balanceKey get() = if (travel) KEY_TRAVEL_BALANCE else KEY_BALANCE
+    private val expensesKey get() = if (travel) KEY_TRAVEL_EXPENSES else KEY_EXPENSES
+
+    var balance by mutableLongStateOf(prefs.getLong(balanceKey, 0))
+        private set
+
+    /** Newest first. */
+    val expenses = mutableStateListOf<Expense>().apply { addAll(load()) }
+
+    /** Travel only. Kept from trip to trip, so Clear All just zeroes their allocations. */
+    val categories = mutableStateListOf<Category>().apply { addAll(loadCategories()) }
+
+    fun updateBalance(cents: Long) {
+        balance = cents
+        save()
+    }
+
+    /** Adds an entry in date order, deducts its amount and returns it. [time] defaults to now. */
+    fun addExpense(
+        cents: Long,
+        description: String,
+        rate: ExpenseRate?,
+        time: Long = System.currentTimeMillis(),
+        category: String? = null,
+    ): Expense = Expense(UUID.randomUUID().toString(), cents, description, time, rate, category).also(::insert)
+
+    /** Removes the entry and refunds its amount to the balance. Returns false if it was not in the log. */
+    fun deleteExpense(expense: Expense): Boolean {
+        if (!expenses.remove(expense)) return false
+        balance += expense.cents
+        save()
+        return true
+    }
+
+    /** Changes an entry's amount, description and category, adjusting the balance by the difference. */
+    fun updateExpense(expense: Expense, cents: Long, description: String, category: String?) {
+        val index = expenses.indexOf(expense)
+        if (index < 0) return
+        expenses[index] = expense.copy(cents = cents, description = description, category = category)
+        balance += expense.cents - cents
+        save()
+    }
+
+    /** Undoes [deleteExpense]: puts the entry back in date order and deducts its amount again. */
+    fun restoreExpense(expense: Expense) = insert(expense)
+
+    private fun insert(expense: Expense) {
+        val index = expenses.indexOfFirst { it.time < expense.time }
+        expenses.add(if (index < 0) expenses.size else index, expense)
+        balance -= expense.cents
+        save()
+    }
+
+    /**
+     * Switches between the home and travel ledgers. Remembers [currency] for the mode being left and returns the one
+     * last used in the new mode, or null if there is none yet.
+     */
+    fun switchMode(currency: String): String? {
+        val leaving = if (travel) KEY_TRAVEL_CURRENCY else KEY_HOME_CURRENCY
+        travel = !travel
+        balance = prefs.getLong(balanceKey, 0)
+        expenses.clear()
+        expenses.addAll(load())
+        prefs.edit().putBoolean(KEY_TRAVEL, travel).putString(leaving, currency).apply()
+        return prefs.getString(if (travel) KEY_TRAVEL_CURRENCY else KEY_HOME_CURRENCY, null)
+    }
+
+    /**
+     * Replaces the travel categories and moves the trip total (so the balance) by [totalChange]. Expenses in removed
+     * categories become uncategorized.
+     */
+    fun updateCategories(categories: List<Category>, totalChange: Long) {
+        this.categories.clear()
+        this.categories.addAll(categories)
+        val ids = categories.mapTo(HashSet()) { it.id }
+        expenses.forEachIndexed { i, e -> if (e.category != null && e.category !in ids) expenses[i] = e.copy(category = null) }
+        balance += totalChange
+        save()
+        saveCategories()
+    }
+
+    /** Removes all entries of the active ledger and resets its balance to zero. */
+    fun clearAll() {
+        expenses.clear()
+        balance = 0
+        save()
+        if (travel) {
+            categories.replaceAll { it.copy(allocated = 0) }
+            saveCategories()
+        }
+    }
+
+    /**
+     * Each category's spending and the unallocated pool, for [categories] and [balance] (the saved ones by default,
+     * or a draft being edited). Spending beyond a category's allocation comes out of the pool, so the pool is what's
+     * left that no category still has a claim to. Expenses whose category is gone count as uncategorized.
+     */
+    fun categoryBreakdown(categories: List<Category> = this.categories, balance: Long = this.balance): CategoryBreakdown {
+        val byCategory = expenses.groupBy { it.category }
+        val spends = categories.map { c ->
+            val list = byCategory[c.id].orEmpty()
+            CategorySpend(c, list.sumOf { it.cents }, list)
+        }
+        val ids = categories.mapTo(HashSet()) { it.id }
+        val uncategorized = expenses.filter { it.category !in ids }
+        return CategoryBreakdown(spends, uncategorized, balance - spends.sumOf { maxOf(0, it.left) })
+    }
+
+    /**
+     * Splits this month's budget (remaining balance plus this month's expenses) into 4 whole-day weeks, leftover days
+     * going to the earliest weeks. Each week gets what was left at its start divided by the weeks remaining, so over-
+     * or underspending is spread equally over the later weeks.
+     */
+    fun weeklyBreakdown(today: LocalDate = LocalDate.now()): List<BudgetWeek> {
+        val month = YearMonth.from(today)
+        val days = month.lengthOfMonth()
+        val starts = List(WEEKS) { month.atDay(1 + it * (days / WEEKS) + minOf(it, days % WEEKS)) }
+        val weekExpenses = List(WEEKS) { mutableListOf<Expense>() }
+        expenses.forEach {
+            val date = Instant.ofEpochMilli(it.time).atZone(ZoneId.systemDefault()).toLocalDate()
+            if (YearMonth.from(date) == month) weekExpenses[starts.indexOfLast { start -> start <= date }] += it
+        }
+        val spent = weekExpenses.map { week -> week.sumOf { it.cents } }
+        var left = balance + spent.sum()
+        return List(WEEKS) { week ->
+            val end = starts.getOrNull(week + 1)?.minusDays(1) ?: month.atEndOfMonth()
+            val allotment = left / (WEEKS - week)
+            // Past weeks are settled at what they spent. The current and upcoming weeks keep their allotment,
+            // and only spending beyond it comes out of the later weeks.
+            left -= if (end < today) spent[week] else allotment + maxOf(0, spent[week] - maxOf(allotment, 0))
+            BudgetWeek(starts[week], end, allotment, spent[week], weekExpenses[week])
+        }
+    }
+
+    private fun load(): List<Expense> {
+        val json = JSONArray(prefs.getString(expensesKey, null) ?: return emptyList())
+        return List(json.length()) {
+            val o = json.getJSONObject(it)
+            val rate = if (o.has("rate")) ExpenseRate(o.getString("currency"), o.getDouble("rate")) else null
+            val category = if (o.has("category")) o.getString("category") else null
+            Expense(o.getString("id"), o.getLong("cents"), o.getString("description"), o.getLong("time"), rate, category)
+        }
+    }
+
+    private fun loadCategories(): List<Category> {
+        val json = JSONArray(prefs.getString(KEY_TRAVEL_CATEGORIES, null) ?: return emptyList())
+        return List(json.length()) {
+            val o = json.getJSONObject(it)
+            Category(o.getString("id"), o.getString("name"), o.getLong("allocated"), if (o.has("icon")) o.getString("icon") else null)
+        }
+    }
+
+    private fun saveCategories() {
+        val json = JSONArray()
+        categories.forEach {
+            val o = JSONObject().put("id", it.id).put("name", it.name).put("allocated", it.allocated)
+            it.icon?.let { icon -> o.put("icon", icon) }
+            json.put(o)
+        }
+        prefs.edit().putString(KEY_TRAVEL_CATEGORIES, json.toString()).apply()
+    }
+
+    private fun save() {
+        val json = JSONArray()
+        expenses.forEach {
+            val o = JSONObject()
+                .put("id", it.id)
+                .put("cents", it.cents)
+                .put("description", it.description)
+                .put("time", it.time)
+            it.rate?.let { r -> o.put("currency", r.currency).put("rate", r.value) }
+            it.category?.let { c -> o.put("category", c) }
+            json.put(o)
+        }
+        prefs.edit().putLong(balanceKey, balance).putString(expensesKey, json.toString()).apply()
+    }
+
+    companion object {
+        private const val KEY_BALANCE = "balance"
+        private const val KEY_EXPENSES = "expenses"
+        private const val KEY_TRAVEL = "travel"
+        private const val KEY_TRAVEL_BALANCE = "travelBalance"
+        private const val KEY_TRAVEL_EXPENSES = "travelExpenses"
+        private const val KEY_TRAVEL_CATEGORIES = "travelCategories"
+        private const val KEY_HOME_CURRENCY = "homeCurrency"
+        private const val KEY_TRAVEL_CURRENCY = "travelCurrency"
+        private const val WEEKS = 4
+        private var instance: BudgetStore? = null
+
+        /** Shared instance, so expenses added from notification actions show up in the open UI. */
+        fun get(context: Context) = instance ?: BudgetStore(context.applicationContext).also { instance = it }
+    }
+}
+
+private val moneyFormat = DecimalFormat("#,##0.00", DecimalFormatSymbols(Locale.US))
+// Capped well below Long cents, which would otherwise wrap silently.
+private val moneyInput = Regex("""\d{0,9}\.?\d{0,2}""")
+
+fun formatMoney(cents: Long): String =
+    (if (cents < 0) "-$" else "$") + moneyFormat.format(BigDecimal.valueOf(abs(cents), 2))
+
+/** True if [text] is a valid partial amount entry (up to 9 whole digits, optional dot, up to 2 decimals). */
+fun isMoneyInput(text: String) = moneyInput.matches(text)
+
+/** Parses text accepted by [isMoneyInput] into cents, or null if it has no digits. */
+fun parseMoney(text: String): Long? = text.toBigDecimalOrNull()?.movePointRight(2)?.toLong()

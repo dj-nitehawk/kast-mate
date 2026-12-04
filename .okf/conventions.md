@@ -1,0 +1,26 @@
+---
+type: Reference
+title: Conventions
+description: Coding and design rules observed across the kCalc source.
+tags: [conventions]
+---
+
+# Conventions
+
+- New feature state goes in a `*Store` class backed by its own `SharedPreferences` file; UI goes in a `*Screen`
+  composable. A new tab is a new `Tab` enum entry plus a `when` branch in `MainActivity`.
+- Budget money is `Long` cents. Parse with `parseMoney` and format with `formatMoney` (`BudgetStore.kt`); calculator
+  values are `Double` formatted via the `Currency` enum and `decimalFormat` helpers (`CalcStore.kt`).
+- Number formats use `Locale.US` symbols so input and display do not depend on the phone locale.
+- Expenses stay sorted newest first (`BudgetStore.insert` places by `time`); keep that when adding entries.
+- Network I/O runs in `withContext(Dispatchers.IO)` with plain `HttpURLConnection`; failures return null and the UI
+  falls back, never throws.
+- Colors come from `MaterialTheme.colorScheme` roles (palette in `Theme.kt`), not hardcoded values; `primary` marks
+  headline amounts and section labels.
+- The app is portrait only (`screenOrientation` in the manifest, owner choice); don't add landscape layouts.
+- Icons are vector drawables in `app/src/main/res/drawable/`; there is no icon library dependency. They are Material
+  Icons filled (`google/material-design-icons`, `src/<group>/<name>/materialicons/24px.svg`), converted by hand; add
+  new ones from the same set so the style matches.
+- Top bar ⋮ menus use `OverflowMenu` / `OverflowMenuItem` (`Theme.kt`): leading icon per item, Title Case labels,
+  destructive items last with `destructive = true` after a `HorizontalDivider`.
+- Keep comments short and explain why (e.g. platform quirks), as in `KastImport.kt`.

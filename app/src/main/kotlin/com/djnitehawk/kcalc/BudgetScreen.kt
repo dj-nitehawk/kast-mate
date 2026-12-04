@@ -1,0 +1,1157 @@
+package com.djnitehawk.kcalc
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.roundToLong
+
+// Fits descenders on the second line (e.g. a travel category's "g").
+private val rowHeight = 64.dp
+private val timeFormat = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+private val dayHeaderFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
+private val dayHeaderYearFormat = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
+private val dayFormat = DateTimeFormatter.ofPattern("MMM d")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BudgetScreen(
+    store: BudgetStore,
+    calc: CalcStore,
+    snackbarHostState: SnackbarHostState,
+    scrollToId: String?,
+    onScrolled: () -> Unit,
+    addingExpense: Boolean,
+    onAddingDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var editingBalance by rememberSaveable { mutableStateOf(false) }
+    var showingBreakdown by rememberSaveable { mutableStateOf(false) }
+    var confirmingClear by rememberSaveable { mutableStateOf(false) }
+    var editingCategories by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Editing a KAST import just to pick its category, so no keyboard.
+    var pickingCategory by rememberSaveable { mutableStateOf(false) }
+    // A KAST import whose category picker waits for an open dialog to close, so dialogs don't stack.
+    var pendingPick by rememberSaveable { mutableStateOf<String?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    // Outlives this tab, so switching tabs doesn't drop a pending Undo.
+    val activityScope = LocalLifecycleOwner.current.lifecycleScope
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    // Prompts need permission to post notifications, then the user grants access to read KAST's.
+    val notificationAccess = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // Before Android 13 there is no such permission and the request always reports denied.
+        val intent = if (granted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                ComponentName(context, KastListener::class.java).flattenToString(),
+            )
+        } else {
+            // Without it prompts are silently dropped, and Android stops asking after two denials.
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+        context.startActivity(intent)
+    }
+
+    // Brings an expense added from outside this screen (a KAST prompt) into view.
+    LaunchedEffect(scrollToId) {
+        if (scrollToId == null) return@LaunchedEffect
+        if (store.travel && store.categories.isNotEmpty()) pendingPick = scrollToId
+        val index = logIndex(store.expenses, scrollToId)
+        // One item up, so the row isn't hidden under its sticky day header.
+        if (index >= 0) listState.animateScrollToItem(index - 1)
+        onScrolled()
+    }
+
+    val editing = store.expenses.find { it.id == editingId }
+    val dialogOpen = editingBalance || editingCategories || confirmingClear || addingExpense || editing != null
+    LaunchedEffect(pendingPick, dialogOpen) {
+        if (pendingPick == null || dialogOpen) return@LaunchedEffect
+        editingId = pendingPick
+        pickingCategory = true
+        pendingPick = null
+    }
+
+    // Keeps the rate behind the foreign amounts fresh, as the calculator tabs do.
+    LifecycleResumeEffect(calc.currency) {
+        calc.refreshRate(force = false)
+        onPauseOrDispose {}
+    }
+
+    fun delete(expense: Expense) {
+        if (!store.deleteExpense(expense)) return
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        // Replace any snackbar still showing; only the latest deletion can be undone.
+        snackbarHostState.currentSnackbarData?.dismiss()
+        activityScope.launch {
+            val result = snackbarHostState.showSnackbar(
+                "Deleted ${formatMoney(expense.cents)} expense",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Long, // 10 s; the default with an action is Indefinite
+            )
+            if (result == SnackbarResult.ActionPerformed) store.restoreExpense(expense)
+        }
+    }
+
+    Column(modifier) {
+        TopAppBar(
+            title = { Text(if (store.travel) "Travel Budget" else "Budget") },
+            actions = {
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "Menu")
+                    }
+                    OverflowMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        OverflowMenuItem(
+                            if (store.travel) "Switch to Home" else "Switch to Travel",
+                            if (store.travel) R.drawable.ic_home else R.drawable.ic_flight,
+                            onClick = {
+                                menuOpen = false
+                                // A pending Undo would restore the entry into the other ledger.
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                store.switchMode(calc.currency.name)
+                                    ?.let { name -> Currency.entries.find { it.name == name } }
+                                    ?.takeIf { it != calc.currency }
+                                    ?.let(calc::selectCurrency)
+                                scope.launch { listState.scrollToItem(0) }
+                            },
+                        )
+                        OverflowMenuItem(
+                            "Edit Budget",
+                            R.drawable.ic_tune,
+                            onClick = {
+                                menuOpen = false
+                                if (store.travel) editingCategories = true else editingBalance = true
+                            },
+                        )
+                        OverflowMenuItem(
+                            "KAST Notifications",
+                            R.drawable.ic_notifications,
+                            onClick = {
+                                menuOpen = false
+                                notificationAccess.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            },
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        OverflowMenuItem(
+                            "Clear All",
+                            R.drawable.ic_delete,
+                            onClick = {
+                                menuOpen = false
+                                confirmingClear = true
+                            },
+                            destructive = true,
+                        )
+                    }
+                }
+            },
+        )
+        ExpenseLog(
+            store,
+            calc,
+            listState,
+            onDelete = ::delete,
+            onEdit = {
+                editingId = it.id
+                pickingCategory = false
+            },
+            modifier = Modifier.weight(1f),
+        ) {
+            Card(
+                Modifier
+                    .padding(horizontal = 16.dp)
+                    .fillMaxWidth(),
+            ) {
+                val today = LocalDate.now()
+                val weeks = if (store.travel) null else store.weeklyBreakdown(today)
+                val categories = if (store.travel && store.categories.isNotEmpty()) store.categoryBreakdown() else null
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            // Travel edits the trip total with its categories, so the total can't drop below what they claim.
+                            onLongClick = { if (store.travel) editingCategories = true else editingBalance = true },
+                            onClick = { showingBreakdown = !showingBreakdown },
+                        )
+                        .padding(top = 16.dp, bottom = if (weeks == null && categories == null) 16.dp else 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val balance = animatedCents(store.balance)
+                    val balanceColor = if (store.balance < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    Text("Remaining", style = MaterialTheme.typography.labelLarge)
+                    Text(formatMoney(balance), style = MaterialTheme.typography.displaySmall, color = balanceColor)
+                    LocalAmount(calc.localAmount(balance, spendable = true), MaterialTheme.typography.bodyMedium)
+                    // Home: this month's budget is what's left plus what was spent this month, as in the weekly breakdown.
+                    // Travel: the whole log is the trip, so it's what's left plus everything spent.
+                    val spent = weeks?.sumOf { it.spent } ?: store.expenses.sumOf { it.cents }
+                    val budget = store.balance + spent
+                    if (budget > 0) {
+                        SpendBar(spent, budget, Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 8.dp))
+                        Text(
+                            "${formatMoney(spent)} of ${formatMoney(budget)} spent ${if (weeks == null) "this trip" else "this month"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (weeks != null || categories != null) {
+                        AnimatedVisibility(showingBreakdown) {
+                            Column(
+                                Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                weeks?.forEachIndexed { index, week -> WeekSummary(index + 1, week, today, calc) }
+                                categories?.let { CategoryBreakdownList(it, calc) }
+                            }
+                        }
+                        val chevronTurn by animateFloatAsState(if (showingBreakdown) 180f else 0f)
+                        val what = if (weeks != null) "weekly breakdown" else "categories"
+                        Icon(
+                            painterResource(R.drawable.ic_expand_more),
+                            contentDescription = if (showingBreakdown) "Hide $what" else "Show $what",
+                            modifier = Modifier.rotate(chevronTurn),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            Text(
+                "Recent expenses",
+                Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+
+    if (editingBalance) {
+        EditBalanceDialog(
+            current = store.balance,
+            onDismiss = { editingBalance = false },
+            onSave = {
+                store.updateBalance(it)
+                editingBalance = false
+            },
+        )
+    }
+
+    if (addingExpense) {
+        ExpenseDialog(
+            expense = null,
+            categories = if (store.travel) store.categories else emptyList(),
+            onDismiss = onAddingDone,
+            onSave = { cents, description, category ->
+                store.addExpense(cents, description, calc.expenseRate, category = category)
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                onAddingDone()
+                scope.launch { listState.animateScrollToItem(0) }
+            },
+        )
+    }
+
+    editing?.let { expense ->
+        // Keyed, so the fields reset if another expense takes over the dialog.
+        key(expense.id) {
+            ExpenseDialog(
+                expense,
+                categories = if (store.travel) store.categories else emptyList(),
+                onDismiss = { editingId = null },
+                onSave = { cents, description, category ->
+                    store.updateExpense(expense, cents, description, category)
+                    editingId = null
+                },
+                pickingCategory = pickingCategory,
+            )
+        }
+    }
+
+    if (editingCategories) {
+        CategoriesDialog(
+            store,
+            onDismiss = { editingCategories = false },
+            onSave = { categories, totalChange ->
+                store.updateCategories(categories, totalChange)
+                editingCategories = false
+            },
+        )
+    }
+
+    if (confirmingClear) {
+        AlertDialog(
+            onDismissRequest = { confirmingClear = false },
+            title = { Text("Clear All Entries?") },
+            text = {
+                val categories = if (store.travel && store.categories.isNotEmpty()) " Categories stay, with nothing allocated." else ""
+                Text("This deletes every ${if (store.travel) "travel " else ""}expense and resets the balance to ${formatMoney(0)}.$categories")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.clearAll()
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    confirmingClear = false
+                }) { Text("Clear") }
+            },
+            dismissButton = { TextButton(onClick = { confirmingClear = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun ExpenseLog(
+    store: BudgetStore,
+    calc: CalcStore,
+    listState: LazyListState,
+    onDelete: (Expense) -> Unit,
+    onEdit: (Expense) -> Unit,
+    modifier: Modifier = Modifier,
+    header: @Composable ColumnScope.() -> Unit,
+) {
+    val today = LocalDate.now()
+    val categoryNames = store.categories.associate { it.id to it.name }
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxWidth(),
+        // Lets the last row scroll clear of MainActivity's + button (56dp plus its 16dp margin).
+        contentPadding = PaddingValues(bottom = 72.dp),
+    ) {
+        // Scrolls with the log, so an expanded balance card can't push the log off screen.
+        item(key = "header") {
+            Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = header)
+        }
+        if (store.expenses.isEmpty()) {
+            item {
+                Box(Modifier.fillParentMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                    Text("No expenses yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        // Keep in step with logIndex.
+        store.expenses.groupBy { it.day() }.forEach { (day, expenses) ->
+            stickyHeader(key = day.toString()) { DayHeader(day, today) }
+            items(expenses, key = { it.id }) { expense ->
+                ExpenseRow(
+                    expense,
+                    categoryNames[expense.category],
+                    calc,
+                    onDelete = { onDelete(expense) },
+                    onEdit = { onEdit(expense) },
+                    Modifier.animateItem(),
+                )
+            }
+        }
+    }
+}
+
+private fun Expense.day(): LocalDate = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
+
+/** Position of the expense [id] in [ExpenseLog], counting its header and the day headers, or -1. */
+private fun logIndex(expenses: List<Expense>, id: String): Int {
+    var index = 1
+    var day: LocalDate? = null
+    for (expense in expenses) {
+        if (expense.day() != day) {
+            day = expense.day()
+            index++
+        }
+        if (expense.id == id) return index
+        index++
+    }
+    return -1
+}
+
+@Composable
+private fun DayHeader(day: LocalDate, today: LocalDate) {
+    val label = when (day) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> (if (day.year == today.year) dayHeaderFormat else dayHeaderYearFormat).format(day)
+    }
+    Text(
+        label,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background) // opaque, as rows scroll under it
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+    )
+}
+
+/** KAST sends merchant names in capitals; shows those in title case. Other text is left as typed. */
+private fun displayName(description: String): String {
+    if (description.isBlank()) return "Expense"
+    if (description != description.uppercase() || description == description.lowercase()) return description
+    return description.lowercase().split(' ').joinToString(" ") { it.replaceFirstChar(Char::titlecase) }
+}
+
+/**
+ * A circle with [icon], or else the name's first letter, colored by name so a merchant or category always looks the
+ * same.
+ */
+@Composable
+private fun InitialBadge(name: String, icon: CategoryIcon? = null, size: Dp = 40.dp, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val (container, content) = when (name.lowercase().hashCode().mod(3)) {
+        0 -> colors.primaryContainer to colors.onPrimaryContainer
+        1 -> colors.secondaryContainer to colors.onSecondaryContainer
+        else -> colors.tertiaryContainer to colors.onTertiaryContainer
+    }
+    Box(modifier.size(size).background(container, CircleShape), contentAlignment = Alignment.Center) {
+        if (icon != null) {
+            Icon(painterResource(icon.drawable), contentDescription = null, Modifier.size(size * 0.55f), tint = content)
+        } else {
+            val initial = name.firstOrNull { it.isLetter() } ?: name.firstOrNull { it.isDigit() }
+            Text(initial?.uppercase() ?: "$", style = MaterialTheme.typography.titleMedium, color = content)
+        }
+    }
+}
+
+/** [target] cents, counting toward each new value instead of jumping to it. */
+@Composable
+private fun animatedCents(target: Long): Long {
+    var shown by remember { mutableLongStateOf(target) }
+    LaunchedEffect(target) {
+        val start = shown
+        animate(0f, 1f, animationSpec = tween(500)) { fraction, _ -> shown = start + ((target - start) * fraction).roundToLong() }
+        shown = target
+    }
+    return shown
+}
+
+@Composable
+private fun ExpenseRow(
+    expense: Expense,
+    category: String?,
+    calc: CalcStore,
+    onDelete: () -> Unit,
+    onEdit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // Not rememberSwipeToDismissBoxState(): its state is saved per item key, so a row restored by
+    // Undo would come back already dismissed and delete itself again.
+    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+    val state = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
+    val name = displayName(expense.description)
+    SwipeToDismissBox(
+        state = state,
+        modifier = modifier,
+        onDismiss = { onDelete() },
+        backgroundContent = {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 24.dp),
+                contentAlignment = if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_delete),
+                    contentDescription = "Delete",
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+        },
+    ) {
+        ListItem(
+            modifier = Modifier
+                .height(rowHeight)
+                .clickable(onClick = onEdit),
+            // Square, so the swipe background doesn't show at the corners.
+            shapes = ListItemDefaults.shapes(shape = RectangleShape),
+            leadingContent = { InitialBadge(name) },
+            supportingContent = {
+                val time = timeFormat.format(Instant.ofEpochMilli(expense.time).atZone(ZoneId.systemDefault()))
+                Text(if (category == null) time else "$time · $category", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
+            trailingContent = {
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("-" + formatMoney(expense.cents), style = MaterialTheme.typography.titleMedium)
+                    LocalAmount(calc.localAmount(expense)?.let { "-$it" })
+                }
+            },
+        ) {
+            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** A [CalcStore.localAmount], muted and small so it stays secondary to the USD amount. Shows nothing without one. */
+@Composable
+private fun LocalAmount(text: String?, style: TextStyle = MaterialTheme.typography.bodySmall) {
+    if (text != null) Text(text, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** How much of [budget] is spent; turns red once it's overspent. */
+@Composable
+private fun SpendBar(spent: Long, budget: Long, modifier: Modifier = Modifier) {
+    val color = if (spent > budget) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    LinearProgressIndicator(
+        // Nothing allotted and nothing spent (e.g. a new travel category) is empty, not full.
+        progress = { if (budget > 0) (spent.toFloat() / budget).coerceIn(0f, 1f) else if (spent == 0L && budget == 0L) 0f else 1f },
+        modifier = modifier.fillMaxWidth(),
+        color = color,
+        // Translucent, so the track shows on any background (the default vanishes on the current week's).
+        trackColor = color.copy(alpha = 0.24f),
+        drawStopIndicator = {},
+    )
+}
+
+/** A week in the balance card's breakdown: just its allowance before it starts, then progress and what's left or saved. */
+@Composable
+private fun WeekSummary(number: Int, week: BudgetWeek, today: LocalDate, calc: CalcStore) {
+    val colors = MaterialTheme.colorScheme
+    val label = "Week $number · ${dayFormat.format(week.start)}-${week.end.dayOfMonth}"
+    if (week.start > today) {
+        BreakdownLine(label, formatMoney(week.allotment), calc.localAmount(week.allotment, spendable = true))
+        return
+    }
+    val current = today <= week.end
+    val left = week.allotment - week.spent
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(if (current) colors.secondaryContainer else Color.Transparent, MaterialTheme.shapes.medium)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+            if (current) Text("This week", style = MaterialTheme.typography.labelMedium, color = colors.primary)
+        }
+        SpendBar(week.spent, week.allotment)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                // Wraps like CategorySummary's.
+                Text(
+                    "${formatMoney(week.spent)} of\u00A0${formatMoney(week.allotment)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurface,
+                )
+                LocalAmount(calc.localAmount(week.expenses))
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    when {
+                        left < 0 -> "Over by ${formatMoney(-left)}"
+                        current -> "${formatMoney(left)} left"
+                        else -> "Saved ${formatMoney(left)}"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (left < 0) colors.error else if (current) colors.onSurface else colors.primary,
+                )
+                // Overspending is money already charged, so no fee comes off it.
+                LocalAmount(calc.localAmount(abs(left), spendable = left >= 0))
+            }
+        }
+    }
+}
+
+
+/** The travel balance card's breakdown: each category, then spending in none, then the unallocated pool. */
+@Composable
+private fun CategoryBreakdownList(breakdown: CategoryBreakdown, calc: CalcStore) {
+    breakdown.categories.forEach { CategorySummary(it, calc) }
+    if (breakdown.uncategorized.isNotEmpty()) {
+        BreakdownLine(
+            "Uncategorized",
+            "${formatMoney(breakdown.uncategorized.sumOf { it.cents })} spent",
+            calc.localAmount(breakdown.uncategorized),
+        )
+    }
+    BreakdownLine(
+        "Unallocated",
+        formatMoney(breakdown.unallocated),
+        calc.localAmount(breakdown.unallocated, spendable = true),
+        error = breakdown.unallocated < 0,
+    )
+}
+
+/**
+ * A travel category: progress, then what's left of its allocation or how far over it is. One with nothing allocated is
+ * only tracked, so it shows what was spent, like Uncategorized, rather than overspending.
+ */
+@Composable
+private fun CategorySummary(spend: CategorySpend, calc: CalcStore) {
+    val colors = MaterialTheme.colorScheme
+    val left = spend.left
+    val tracked = spend.category.allocated == 0L
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            InitialBadge(spend.category.name, spend.category.shownIcon, size = 28.dp)
+            Text(
+                spend.category.name,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (tracked) {
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("${formatMoney(spend.spent)} spent", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    LocalAmount(calc.localAmount(spend.expenses))
+                }
+            }
+        }
+        if (!tracked) {
+            SpendBar(spend.spent, spend.category.allocated)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    // Wraps when long, the no-break space keeping "of" with its amount: "$2,280.00" / "of $250.00".
+                    Text(
+                        "${formatMoney(spend.spent)} of\u00A0${formatMoney(spend.category.allocated)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurface,
+                    )
+                    LocalAmount(calc.localAmount(spend.expenses))
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        if (left < 0) "Over by ${formatMoney(-left)}" else "${formatMoney(left)} left",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (left < 0) colors.error else colors.onSurface,
+                    )
+                    // Overspending is money already charged, so no fee comes off it.
+                    LocalAmount(calc.localAmount(abs(left), spendable = left >= 0))
+                }
+            }
+        }
+    }
+}
+
+/** A muted breakdown entry with nothing to track progress against: a label and an amount with its local amount. */
+@Composable
+private fun BreakdownLine(label: String, amount: String, local: String?, error: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
+        Column(horizontalAlignment = Alignment.End) {
+            Text(amount, style = MaterialTheme.typography.bodyMedium, color = if (error) colors.error else colors.onSurfaceVariant)
+            LocalAmount(local)
+        }
+    }
+}
+
+@Composable
+private fun EditBalanceDialog(current: Long, onDismiss: () -> Unit, onSave: (Long) -> Unit) {
+    val initial = if (current >= 0) BigDecimal.valueOf(current, 2).toPlainString() else ""
+    var text by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length)))
+    }
+    val focusRequester = remember { FocusRequester() }
+    val cents = parseMoney(text.text)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Remaining Balance") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { if (isMoneyInput(it.text)) text = it },
+                prefix = { Text("$") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { cents?.let(onSave) }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { cents?.let(onSave) }, enabled = cents != null) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+}
+
+
+/** A row of [CategoriesDialog]; [amount] is the allocation as typed and [icon] the override, empty meaning none. */
+private data class CategoryDraft(val id: String, val name: String, val amount: String, val icon: String)
+
+private val categoryDraftsSaver = listSaver<SnapshotStateList<CategoryDraft>, String>(
+    save = { drafts -> drafts.flatMap { listOf(it.id, it.name, it.amount, it.icon) } },
+    restore = { flat -> flat.chunked(4) { (id, name, amount, icon) -> CategoryDraft(id, name, amount, icon) }.toMutableStateList() },
+)
+
+/**
+ * Edits the trip total and the travel categories (names, allocations, adding and deleting) in one go, so leftovers
+ * can be moved between categories through the unallocated pool. Saving is blocked while categories would claim more
+ * than is left.
+ */
+@Composable
+private fun CategoriesDialog(store: BudgetStore, onDismiss: () -> Unit, onSave: (categories: List<Category>, totalChange: Long) -> Unit) {
+    val total = store.balance + store.expenses.sumOf { it.cents }
+    var totalText by rememberSaveable { mutableStateOf(if (total >= 0) BigDecimal.valueOf(total, 2).toPlainString() else "") }
+    val drafts = rememberSaveable(saver = categoryDraftsSaver) {
+        store.categories.map {
+            CategoryDraft(it.id, it.name, if (it.allocated == 0L) "" else BigDecimal.valueOf(it.allocated, 2).toPlainString(), it.icon.orEmpty())
+        }.toMutableStateList()
+    }
+    var addedId by remember { mutableStateOf<String?>(null) }
+    var pickingIconFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val focusRequester = remember { FocusRequester() }
+
+    // Drag to reorder: the dragged row, its offset from its slot, and how far the finger has moved.
+    val listScroll = rememberScrollState()
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var fingerMoved by remember { mutableFloatStateOf(0f) }
+    val rowHeights = remember { mutableMapOf<String, Int>() }
+    val gap = with(LocalDensity.current) { 8.dp.toPx() }
+    val autoScrollStep = with(LocalDensity.current) { 4.dp.toPx() }
+
+    // Swaps the dragged row with a neighbor once it is halfway past it, keeping it under the finger.
+    fun dragBy(delta: Float) {
+        dragOffset += delta
+        val i = drafts.indexOfFirst { it.id == draggingId }
+        if (i < 0) return
+        val below = drafts.getOrNull(i + 1)?.let { (rowHeights[it.id] ?: 0) + gap }
+        val above = drafts.getOrNull(i - 1)?.let { (rowHeights[it.id] ?: 0) + gap }
+        if (below != null && dragOffset > below / 2) {
+            drafts.add(i + 1, drafts.removeAt(i))
+            dragOffset -= below
+        } else if (above != null && dragOffset < -above / 2) {
+            drafts.add(i - 1, drafts.removeAt(i))
+            dragOffset += above
+        }
+    }
+
+    val newTotal = parseMoney(totalText)
+    val categories = drafts.map { Category(it.id, it.name.trim(), parseMoney(it.amount) ?: 0, it.icon.ifEmpty { null }) }
+    val breakdown = store.categoryBreakdown(categories, store.balance + (newTotal ?: total) - total)
+    val pool = breakdown.unallocated
+    // Overspending alone can push the pool negative; edits that don't deepen that shortfall stay savable.
+    val overallocated = pool < 0 && pool < store.categoryBreakdown().unallocated
+    // Rows added and left empty are dropped on save rather than blocking it.
+    val saved = store.categories.map { it.id }.toSet()
+    val dropped = drafts.map { it.id !in saved && it.name.isBlank() && it.amount.isBlank() }
+    val names = categories.map { it.name.lowercase() }
+    val nameErrors = categories.mapIndexed { i, c ->
+        when {
+            dropped[i] -> null
+            c.name.isEmpty() -> "Name needed"
+            // Only on the later copy, so the first keeps its name unflagged.
+            names.indexOf(names[i]) < i -> "Name already used"
+            else -> null
+        }
+    }
+    val valid = newTotal != null && !overallocated && nameErrors.all { it == null }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        // Wider than the platform default, to fit the rows. Not fitting system windows, so safeDrawingPadding can keep
+        // it above the keyboard; otherwise the bottom rows sit behind it and can't be scrolled into view.
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        modifier = Modifier
+            .safeDrawingPadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        title = { Text("Edit Budget") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = totalText,
+                    onValueChange = { if (isMoneyInput(it)) totalText = it },
+                    label = { Text("Trip total") },
+                    prefix = { Text("$") },
+                    supportingText = {
+                        Text("${formatMoney(pool)} unallocated" + if (overallocated) ": lower a category or raise the total" else "")
+                    },
+                    isError = overallocated,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                // Only the categories scroll, so the total and the pool stay in view.
+                Column(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(listScroll),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    drafts.forEachIndexed { i, draft ->
+                        val spend = breakdown.categories[i]
+                        key(draft.id) {
+                            // Two lines, so the name keeps a usable width beside the icon and delete button.
+                            Column(
+                                Modifier
+                                    .onSizeChanged { rowHeights[draft.id] = it.height }
+                                    .zIndex(if (draft.id == draggingId) 1f else 0f)
+                                    .graphicsLayer { translationY = if (draft.id == draggingId) dragOffset else 0f },
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    InitialBadge(
+                                        draft.name,
+                                        spend.category.shownIcon,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable(onClickLabel = "Change icon") { pickingIconFor = draft.id },
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.name,
+                                        onValueChange = { drafts[i] = draft.copy(name = it) },
+                                        placeholder = { Text("Name") },
+                                        isError = nameErrors[i] != null,
+                                        supportingText = nameErrors[i]?.let { error -> { Text(error) } },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = KeyboardCapitalization.Words,
+                                            imeAction = ImeAction.Next,
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .then(if (draft.id == addedId) Modifier.focusRequester(focusRequester) else Modifier),
+                                    )
+                                    IconButton(onClick = { drafts.removeAt(i) }) {
+                                        Icon(painterResource(R.drawable.ic_delete), contentDescription = "Delete category")
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    // Under the badge, so the amount lines up under the name.
+                                    Box(
+                                        Modifier
+                                            .size(40.dp)
+                                            .pointerInput(draft.id) {
+                                                detectVerticalDragGestures(
+                                                    onDragStart = {
+                                                        draggingId = draft.id
+                                                        dragOffset = 0f
+                                                        fingerMoved = 0f
+                                                    },
+                                                    onDragEnd = { draggingId = null },
+                                                    onDragCancel = { draggingId = null },
+                                                ) { change, delta ->
+                                                    change.consume()
+                                                    fingerMoved += delta
+                                                    dragBy(delta)
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            painterResource(R.drawable.ic_drag_indicator),
+                                            contentDescription = "Drag to reorder",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    OutlinedTextField(
+                                        value = draft.amount,
+                                        onValueChange = { if (isMoneyInput(it)) drafts[i] = draft.copy(amount = it) },
+                                        placeholder = { Text("0") },
+                                        prefix = { Text("$") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                        modifier = Modifier.width(128.dp),
+                                    )
+                                    if (spend.spent > 0) {
+                                        val left = spend.left
+                                        // Nothing allocated means only tracked, as on the balance card.
+                                        val over = left < 0 && spend.category.allocated > 0
+                                        Text(
+                                            "${formatMoney(spend.spent)} spent" + when {
+                                                spend.category.allocated == 0L -> ""
+                                                over -> ", over by ${formatMoney(-left)}"
+                                                else -> ", ${formatMoney(left)} left"
+                                            },
+                                            Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    TextButton(onClick = {
+                        val id = UUID.randomUUID().toString()
+                        drafts += CategoryDraft(id, "", "", "")
+                        addedId = id
+                    }) {
+                        Icon(painterResource(R.drawable.ic_add), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        Text("Add Category")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (valid && newTotal != null) onSave(categories.filterIndexed { i, _ -> !dropped[i] }, newTotal - total) }, enabled = valid) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+
+    LaunchedEffect(addedId) { if (addedId != null) focusRequester.requestFocus() }
+
+    // Scrolls while the dragged row is pushed past an edge of the list, so it can reach rows out of view. Waits for
+    // the finger to move that way, so grabbing a partly hidden row doesn't scroll on its own.
+    LaunchedEffect(draggingId) {
+        val id = draggingId ?: return@LaunchedEffect
+        while (true) {
+            val index = drafts.indexOfFirst { it.id == id }
+            if (index < 0) break
+            val top = drafts.take(index).sumOf { rowHeights[it.id] ?: 0 } + gap * index + dragOffset - listScroll.value
+            val bottom = top + (rowHeights[id] ?: 0)
+            val viewport = listScroll.viewportSize
+            val step = when {
+                top < 0 && bottom <= viewport && fingerMoved < 0 -> -autoScrollStep
+                bottom > viewport && top >= 0 && fingerMoved > 0 -> autoScrollStep
+                else -> 0f
+            }
+            if (step != 0f) dragBy(listScroll.scrollBy(step))
+            withFrameNanos { }
+        }
+    }
+
+    val pickingIndex = drafts.indexOfFirst { it.id == pickingIconFor }
+    if (pickingIndex >= 0) {
+        IconPickerDialog(
+            current = CategoryIcon.entries.find { it.name == drafts[pickingIndex].icon },
+            onDismiss = { pickingIconFor = null },
+            onPick = { icon ->
+                drafts[pickingIndex] = drafts[pickingIndex].copy(icon = icon?.name.orEmpty())
+                pickingIconFor = null
+            },
+        )
+    }
+}
+
+/** Picks a category's icon; [current] is its override, and null (Automatic) goes back to detecting it from the name. */
+@Composable
+private fun IconPickerDialog(current: CategoryIcon?, onDismiss: () -> Unit, onPick: (CategoryIcon?) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Category Icon") },
+        text = {
+            FlowRow(Modifier.verticalScroll(rememberScrollState())) {
+                CategoryIcon.entries.forEach { icon ->
+                    val selected = icon == current
+                    IconButton(
+                        onClick = { onPick(icon) },
+                        modifier = Modifier.background(
+                            if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                            CircleShape,
+                        ),
+                    ) {
+                        Icon(
+                            painterResource(icon.drawable),
+                            contentDescription = icon.name,
+                            tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else LocalContentColor.current,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(null) }) { Text("Automatic") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+
+/**
+ * Edits [expense], or adds a new one when it is null. Shows [categories] as chips to pick from (none in home mode).
+ * [pickingCategory] is for a KAST import, already recorded: the keyboard stays down, and dismissing just leaves it
+ * uncategorized.
+ */
+@Composable
+private fun ExpenseDialog(
+    expense: Expense?,
+    categories: List<Category>,
+    onDismiss: () -> Unit,
+    onSave: (cents: Long, description: String, category: String?) -> Unit,
+    pickingCategory: Boolean = false,
+) {
+    val autoFocus = !pickingCategory
+    val initialDescription = expense?.description.orEmpty()
+    var description by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        // Selected for retyping only when focused; unfocused, the highlight would just look odd.
+        mutableStateOf(TextFieldValue(initialDescription, TextRange(if (autoFocus) 0 else initialDescription.length, initialDescription.length)))
+    }
+    var amount by rememberSaveable { mutableStateOf(expense?.let { BigDecimal.valueOf(it.cents, 2).toPlainString() }.orEmpty()) }
+    var category by rememberSaveable { mutableStateOf(expense?.category) }
+    val focusRequester = remember { FocusRequester() }
+    val cents = parseMoney(amount)
+    val valid = cents != null && cents > 0
+
+    fun save() {
+        // A category deleted since the expense was added saves as uncategorized.
+        if (valid) onSave(cents, description.text.trim(), category?.takeIf { id -> categories.any { it.id == id } })
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (expense == null) "Add Expense" else if (pickingCategory) "Select Category" else "Edit Expense") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Description") },
+                    placeholder = { Text("Optional") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                )
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { if (isMoneyInput(it)) amount = it },
+                    label = { Text("Amount") },
+                    prefix = { Text("$") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (categories.isNotEmpty()) {
+                    // Chips rather than a dropdown, so every category is one tap away; tapping the selected one clears it.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        categories.forEach { c ->
+                            FilterChip(
+                                selected = c.id == category,
+                                onClick = { category = if (c.id == category) null else c.id },
+                                label = { Text(c.name) },
+                                leadingIcon = c.shownIcon?.let { icon ->
+                                    { Icon(painterResource(icon.drawable), contentDescription = null, Modifier.size(FilterChipDefaults.IconSize)) }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = ::save, enabled = valid) { Text(if (expense == null) "Add" else "Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (pickingCategory) "Dismiss" else "Cancel") } },
+    )
+
+    if (autoFocus) LaunchedEffect(Unit) { focusRequester.requestFocus() }
+}
