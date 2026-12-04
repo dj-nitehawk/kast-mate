@@ -7,13 +7,24 @@ tags: [gotcha, maintain]
 
 # Gotchas
 
-- Visa rates come from the undocumented endpoint behind Visa's public calculator (`usa.visa.com/cmsapi/fx/rates`);
-  it may change or start blocking requests. Visa's Cloudflare accepts Android's default `HttpURLConnection` user
-  agent but blocks some others (e.g. curl's default); don't set a custom user agent, and expect curl probes to fail. Fetches
-  fall back to the previous two days, then cached rates (fresh for 4 hours), then a manual rate. Automatic
+- Visa rates come from the undocumented endpoint behind Visa's old public calculator (`usa.visa.com/cmsapi/fx/rates`);
+  it may change or start blocking requests (its calculator page now redirects to the new one below). Visa's
+  Cloudflare accepts Android's default `HttpURLConnection` user agent but blocks some others (e.g. curl's default);
+  don't set a custom user agent, and expect curl probes to fail. Fetches fall back to the previous two days, then cached rates (fresh for 4 hours), then a manual rate. Automatic
   fetches (every screen appearance) skip a currency for 1 minute after a failed fetch; keep that so a failing
   endpoint isn't hit on each tab switch. "Update rate" (`force`) skips both checks but is disabled while a fresh
   Visa rate exists.
+- Replacement endpoint, if the old one stops working: the current calculator page
+  (`visa.com/en-us/personal/travel/exchange-rate-calculator`) calls
+  `https://www.visa.com/en-us/api/currency-exchange` with the same query params and the same JSON shape
+  (`originalValues.fxRateVisa`). Both worked as of Dec 2026. The direction differs: the old endpoint answers
+  `fromCurr=X&toCurr=USD` with X per USD, the new one with USD per X. To switch, change the URL in `fetchVisaRate`
+  and swap the params to `fromCurr=USD&toCurr=${c.name}`, which returns X per USD. Don't rely on
+  `parseVisaRate`'s inverse fallback instead: for currencies near 1 (EUR, GBP, CHF) both directions fall inside
+  `min..max`, so it would keep the inverted rate. Not yet tested from the app, so check the Cloudflare user-agent
+  behavior above still holds on that host.
+- Both endpoints accept currencies missing from the page's dropdown (e.g. LKR, KHR). The `Currency` enum covers the
+  dropdown except USD and the euro-replaced HRK and BGN, plus LKR.
 - `handleExpensePrompt` answers each prompt id once via the `kast_prompts` prefs: Android can redeliver an old Add
   intent (e.g. on task relaunch), sometimes without extras. Don't remove that guard.
 - Prompt ids hash `cents|description|sbn.key` so an update or repost of a KAST notification reuses the same pending

@@ -1,17 +1,64 @@
 # KASTmate
 
-A personal Android app built with Kotlin and Jetpack Compose. It has three tabs:
+**Know what your KAST card really costs abroad, and keep your spending on track at home and on the road.**
 
-- **Budget**: a balance and an expense log. Expenses can be edited, and a deleted expense can be restored with Undo.
-  Tap the balance for this month's weekly breakdown; long press it to edit the balance.
-- **ATM** and **Card**: estimate what a KAST card withdrawal or purchase abroad costs in USD. Both tabs share the
-  currency, amount, exchange rate and fee settings (⋮ > Fee settings). Exchange rates come from Visa's public exchange
-  rate calculator. If Visa can't be reached, the last fetched rate is used, or you can enter one by hand.
+KASTmate is a small Android companion for the KAST card. It turns a foreign price into the USD that will actually leave
+your KAST account, fees included, and keeps a simple budget that can fill itself in from KAST's own notifications.
 
-KASTmate can also watch the KAST app's transaction notifications and offer to add each purchase to the budget. Turn it on
-from Budget ⋮ > KAST notifications: allow KASTmate to post notifications, then grant it notification access.
+<p align="center">
+  <img src="docs/screenshots/travel-categories.png" width="260" alt="Travel budget split into categories">
+  <img src="docs/screenshots/travel-expenses.png" width="260" alt="Travel expense log">
+  <img src="docs/screenshots/atm.png" width="260" alt="ATM withdrawal cost with every fee itemized">
+</p>
 
-The app is built from the command line with Gradle, no Android Studio.
+## Why KASTmate
+
+- **No fee surprises.** Before you tap your card or hit an ATM, see the full USD cost with the currency fee, ATM fees
+  and the effective rate spelled out.
+- **Real exchange rates.** Rates come from Visa's public exchange rate calculator. No signal? The last rate is reused,
+  or you can type one in.
+- **A budget that keeps itself up to date.** KASTmate can watch KAST's transaction notifications and offer to log each
+  purchase with one tap.
+- **A separate budget for every trip.** Set a trip total, split it into categories and see what's left in each,
+  without mixing trip spending into your everyday budget.
+- **Both currencies, everywhere.** Every amount shows in USD and in the local currency, so you always know your
+  spending power in baht, rupees or euros.
+
+## Using KASTmate
+
+The app has three tabs: **Budget**, **Card** and **ATM**.
+
+### Budget
+
+- Long press the balance card to set your balance, then log spending with **+**.
+- Tap an expense to edit it. Swipe it away to delete it, and tap **Undo** if that was a mistake.
+- Tap the balance card to see this month's spending week by week.
+
+### Travel budget
+
+- Open Budget ⋮ > **Switch to Travel** before a trip. Travel mode has its own balance, expenses and currency, and
+  switching back to Home brings your everyday budget back exactly as you left it.
+- Open ⋮ > **Edit Budget** to set the trip total and split it into categories like Flights, Accommodation and Food.
+  Icons are picked from each category's name, or you can choose your own. Drag categories to reorder them.
+- Pick a category when you add an expense. Tap the balance card to see spent and left for each category, which ones
+  went over, and what's still unallocated.
+- When you're home, ⋮ > **Clear All** wipes the trip's expenses and total. Your categories stay, ready for the next
+  trip.
+
+### Card and ATM
+
+- Choose the currency you're spending in (over 40, from euros and yen to baht and rupees) and enter an amount, or
+  tap a quick amount button.
+- **Card** shows what a purchase will cost in USD. **ATM** also adds the ATM's own fee (shown on its screen before you
+  confirm) and splits large amounts into several withdrawals when they're over the per-withdrawal limit.
+- Set your KAST plan's fees and limits once in ⋮ > **Fee Settings**. Both tabs use them.
+- Tip: when an ATM or card terminal offers to charge you in USD, decline and pay in the local currency.
+
+### KAST notifications
+
+Turn this on from Budget ⋮ > **KAST Notifications**: allow KASTmate to post notifications, then grant it notification
+access. Each time KAST reports a purchase, KASTmate asks "Add expense?" with Add and Ignore buttons. On a trip, Add
+asks which category it belongs to.
 
 ## Install
 
@@ -22,77 +69,9 @@ The app is built from the command line with Gradle, no Android Studio.
 
 To get updates automatically, add this repository's URL to [Obtainium](https://github.com/ImranR98/Obtainium).
 
-## Prerequisites
+KASTmate is an independent personal project, not affiliated with KAST or Visa. Its numbers are estimates; the KAST app
+shows the final amount.
 
-- JDK 21 (`jdk21-openjdk`), Gradle (`gradle`) and adb (`android-tools`) from the Arch repos.
-- Android SDK in `~/Android/Sdk` with:
-  - `cmdline-tools/latest`
-  - `platform-tools`
-  - `platforms;android-37.2` (needed by the current Compose libraries)
-  - `build-tools;36.0.0`
-- Environment (fish):
-  ```fish
-  set -Ux ANDROID_HOME ~/Android/Sdk
-  fish_add_path ~/Android/Sdk/cmdline-tools/latest/bin ~/Android/Sdk/platform-tools
-  ```
-- Phone: Developer options enabled (tap Build number 7 times) and USB debugging on. `adb devices` should list the phone as `device`.
+## Building from source
 
-## Build
-
-```fish
-./gradlew assembleDebug
-```
-
-Output: `app/build/outputs/apk/debug/app-debug.apk`
-
-## Deploy to the phone
-
-Build and install in one step:
-
-```fish
-./gradlew installDebug
-```
-
-Or install an already built APK and launch it:
-
-```fish
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n com.djnitehawk.kcalc/.MainActivity
-```
-
-## Release
-
-Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds a signed APK and publishes it as a GitHub release
-named after the tag. The tag sets `versionName` (`v1.2` gives `1.2`) and the workflow run number sets `versionCode`, so
-there is nothing to bump. Renaming the workflow file restarts its run numbers at 1, and Android won't install a lower
-`versionCode` over a higher one, so keep the file name.
-
-Every release must be signed with the same key: Android refuses to install an update signed with a different one, so
-losing the key means users must uninstall, which deletes their data. Back up the keystore and its password somewhere
-outside this repository; GitHub secrets can't be read back.
-
-One-time setup: create the keystore (keytool asks for a password), then store it and its password as repository secrets.
-
-```fish
-mkdir -p ~/keys
-keytool -genkeypair -keystore ~/keys/kcalc-release.p12 -storetype PKCS12 -alias kcalc -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=kCalc"
-base64 -w0 ~/keys/kcalc-release.p12 | gh secret set KEYSTORE_BASE64
-gh secret set KEYSTORE_PASSWORD
-```
-
-To release:
-
-```fish
-git tag v1.2
-git push origin v1.2
-```
-
-To build a signed release locally (for testing), add to `~/.gradle/gradle.properties` (never to this repository) and
-run `./gradlew assembleRelease`. Without these, the output is `app-release-unsigned.apk`. Local builds get
-`versionName` `dev` and `versionCode` 1, so they won't install over a published release.
-
-```properties
-kcalcKeystore=/home/<you>/keys/kcalc-release.p12
-kcalcKeystorePassword=<password>
-kcalcKeyAlias=kcalc
-```
+See [BUILDING.md](BUILDING.md) for prerequisites, building, installing on a phone over USB, and publishing releases.

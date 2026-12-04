@@ -8,8 +8,8 @@ tags: [build, test, deps]
 # Workflows
 
 ## Setup
-Prerequisites (JDK 21, Android SDK packages, `ANDROID_HOME`, phone USB debugging, bwrap `paths.conf` entries) are in
-[README.md](../README.md#prerequisites). Run commands from the repo root with the Gradle wrapper.
+Prerequisites (JDK 21, Android SDK packages, `ANDROID_HOME`, phone USB debugging) are in
+[BUILDING.md](../BUILDING.md#prerequisites). Run commands from the repo root with the Gradle wrapper.
 
 Agents in the bwrap sandbox need `~/Android/Sdk` (ro), `~/.gradle` (rw) and `~/.android` (rw) in `paths.conf`. If
 one is missing, ask the user to add it rather than working around it. The sandbox can't open USB devices (`nodev`), so
@@ -21,7 +21,7 @@ server on the host; sandboxed `adb` then connects to it on port 5037.
 - `./gradlew installDebug`: build and install on the connected phone.
 - `adb shell am start -n com.djnitehawk.kcalc/.MainActivity`: launch after install.
 - Release: pushing a `v*` tag runs `.github/workflows/release.yml`, which signs with the `KEYSTORE_BASE64` /
-  `KEYSTORE_PASSWORD` secrets and publishes a GitHub release; details in [README.md](../README.md#release). Gradle
+  `KEYSTORE_PASSWORD` secrets and publishes a GitHub release; details in [BUILDING.md](../BUILDING.md#release). Gradle
   properties drive it: `kcalcVersionName` (from the tag) and `kcalcVersionCode` (workflow run number; renaming the
   workflow file resets it, breaking updates), and `kcalcKeystore` / `kcalcKeystorePassword` / `kcalcKeyAlias` for
   signing (locally only in `~/.gradle/gradle.properties`, never the repo; without them `assembleRelease` silently emits
@@ -39,6 +39,11 @@ build: with kCalc's process dead (`run-as com.djnitehawk.kcalc kill -9 <pid>`, n
 listener), add `<boolean name="<id>" value="true" />` to `shared_prefs/kast_prompts.xml` via `run-as`, then
 `am start -n com.djnitehawk.kcalc/.MainActivity -a com.djnitehawk.kcalc.ADD_EXPENSE --ei id <id> --el cents <n>
 --es description <text>` (optional `--el time <ms>`). Back up `shared_prefs/` with `run-as` first: phone data is real.
+
+## README screenshots
+`docs/screenshots/` shows sample data in the phone's travel ledger plus the Card/ATM tabs. Never screenshot Home mode
+for docs: it holds the user's real budget. Capture with `adb exec-out screencap -p`, crop the top 130 px (status bar)
+and scale to 540 px wide.
 
 ## Dependencies
 Versions live in `build.gradle.kts` (AGP, Kotlin Compose plugin), `app/build.gradle.kts` (SDK levels, Compose BOM,
