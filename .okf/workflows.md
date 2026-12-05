@@ -38,7 +38,12 @@ granted; Add records a real expense). Revert the checks and reinstall afterwards
 build: with kCalc's process dead (`run-as com.djnitehawk.kcalc kill -9 <pid>`, not force-stop, which unbinds the
 listener), add `<boolean name="<id>" value="true" />` to `shared_prefs/kast_prompts.xml` via `run-as`, then
 `am start -n com.djnitehawk.kcalc/.MainActivity -a com.djnitehawk.kcalc.ADD_EXPENSE --ei id <id> --el cents <n>
---es description <text>` (optional `--el time <ms>`). Back up `shared_prefs/` with `run-as` first: phone data is real.
+--es description <text>` (optional `--el time <ms>`).
+
+Phone data is the user's real data. Around any live test over adb: back up the app's state first (all of it lives in
+`shared_prefs/`, reachable via `run-as`), clear it so the test starts from a clean slate, and restore the backup when
+testing ends. Kill kCalc's process before clearing or restoring, or its in-memory prefs can be written back over the
+files.
 
 ## README screenshots
 `docs/screenshots/` shows sample data in the phone's travel ledger plus the Card/ATM tabs. Never screenshot Home mode
