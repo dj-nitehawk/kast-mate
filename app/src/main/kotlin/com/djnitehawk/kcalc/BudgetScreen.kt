@@ -690,10 +690,13 @@ private fun WeekSummary(number: Int, week: BudgetWeek, today: LocalDate, calc: C
 }
 
 
-/** The balance card's category breakdown: each category, then spending in none, then the unallocated pool. */
+/**
+ * The balance card's category breakdown: each category (most spent first, ties in saved order), then spending in
+ * none, then the unallocated pool.
+ */
 @Composable
 private fun CategoryBreakdownList(breakdown: CategoryBreakdown, calc: CalcStore) {
-    breakdown.categories.forEach { CategorySummary(it, calc) }
+    breakdown.categories.sortedByDescending { it.spent }.forEach { CategorySummary(it, calc) }
     if (breakdown.uncategorized.isNotEmpty()) {
         BreakdownLine(
             "Uncategorized",

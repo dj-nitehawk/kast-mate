@@ -79,6 +79,18 @@ class TravelBudgetTest : ComposeTest() {
     }
 
     @Test
+    fun breakdownListsTheMostSpentCategoryFirst() {
+        budget.updateCategories(listOf(food, taxi), 30_000)
+        budget.addExpense(1_000, "Lunch", null, time = 2, category = "food")
+        budget.addExpense(1_500, "Ride", null, time = 1, category = "taxi")
+        show()
+
+        compose.onNodeWithContentDescription("Show categories").performClick()
+        fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+        assertTrue(top("$15.00 spent") < top("$10.00 of\u00A0$100.00")) // Taxi above Food, against saved order
+    }
+
+    @Test
     fun overspentCategoryShowsHowFarOver() {
         budget.updateCategories(listOf(food), 10_000)
         budget.addExpense(15_000, "Feast", null, category = "food")
