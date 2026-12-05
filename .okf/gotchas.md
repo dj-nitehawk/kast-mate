@@ -10,7 +10,8 @@ tags: [gotcha, maintain]
 - Visa rates come from the undocumented endpoint behind Visa's old public calculator (`usa.visa.com/cmsapi/fx/rates`);
   it may change or start blocking requests (its calculator page now redirects to the new one below). Visa's
   Cloudflare accepts Android's default `HttpURLConnection` user agent but blocks some others (e.g. curl's default);
-  don't set a custom user agent, and expect curl probes to fail. Fetches fall back to the previous two days, then cached rates (fresh for 4 hours), then a manual rate. Automatic
+  don't set a custom user agent, and expect curl probes to fail. Fetches fall back to the previous two days, then cached rates (Visa ones fresh for 4 hours), then a manual rate. A manual rate never counts as fresh, so automatic
+  fetches keep trying to replace it with Visa's (owner choice). Automatic
   fetches (every screen appearance) skip a currency for 1 minute after a failed fetch; keep that so a failing
   endpoint isn't hit on each tab switch. "Update rate" (`force`) skips both checks but is disabled while a fresh
   Visa rate exists.
@@ -26,7 +27,9 @@ tags: [gotcha, maintain]
 - Both endpoints accept currencies missing from the page's dropdown (e.g. LKR, KHR). The `Currency` enum covers the
   dropdown except USD and the euro-replaced HRK and BGN, plus LKR.
 - `handleExpensePrompt` answers each prompt id once via the `kast_prompts` prefs: Android can redeliver an old Add
-  intent (e.g. on task relaunch), sometimes without extras. Don't remove that guard.
+  intent (e.g. on task relaunch), sometimes without extras. Don't remove that guard. It isn't enough alone: a repost
+  makes an answered id pending again, so `MainActivity.onCreate` also skips its launch intent when recreated
+  (`savedInstanceState`) or launched from Recents (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`).
 - Prompt ids hash `cents|description|sbn.key` so an update or repost of a KAST notification reuses the same pending
   prompt (Android resets `postTime` on every post, so don't hash it). Answered ids are forgotten, so a repost after
   Add / Ignore prompts again (owner choice). The Add `PendingIntent` targets `MainActivity` with

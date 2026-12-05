@@ -171,7 +171,8 @@ private fun CurrencyPicker(currency: Currency, onSelect: (Currency) -> Unit) {
             placeholder = { Text("Search code or name") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { close(matches.firstOrNull()) }),
+            // Done with nothing typed keeps the current currency rather than picking the list's first.
+            keyboardActions = KeyboardActions(onDone = { close(if (query.isBlank()) null else matches.firstOrNull()) }),
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)
                 .fillMaxWidth(),
@@ -322,13 +323,17 @@ private fun rateStatus(store: CalcStore): String {
     val parts = mutableListOf<String>()
     store.rate?.let {
         parts += if (it.visaDay != null) "Visa rate for ${it.visaDay}, fetched ${clock(it.time)}." else "Entered by you at ${clock(it.time)}."
-        parts += if (it.isFresh) "Next automatic update after ${clock(it.time + RATE_MAX_AGE_MS)}." else "Older than 4 hours."
+        // A manual rate has no set update time: the next successful automatic fetch replaces it.
+        when {
+            !it.isFresh -> parts += "Older than 4 hours."
+            it.visaDay != null -> parts += "Next automatic update after ${clock(it.time + RATE_MAX_AGE_MS)}."
+        }
     }
     if (store.fetchFailed) parts += "Couldn't reach Visa. Enter today's rate below."
     return parts.joinToString(" ").ifEmpty { "No rate yet." }
 }
 
-private fun clock(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).format(clockFormat)
+internal fun clock(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).format(clockFormat)
 
 @Composable
 private fun FeeSettingsDialog(mode: CalcMode, fees: Fees, onDismiss: () -> Unit, onSave: (Fees) -> Unit) {

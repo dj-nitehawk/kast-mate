@@ -120,9 +120,11 @@ enum class CategoryIcon(val drawable: Int, words: String) {
          * Eats" is food rather than a taxi.
          */
         fun detect(name: String): CategoryIcon? {
-            val words = name.lowercase().split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() }
+            val words = name.lowercase().split(nonWord).filter { it.isNotEmpty() }
             return words.indices.firstNotNullOfOrNull { i -> words.getOrNull(i + 1)?.let { match(words[i] + it) } ?: match(words[i]) }
         }
+
+        private val nonWord = Regex("""[^\p{L}\p{N}]+""")
 
         /** Tries singular forms too, so plurals match. */
         private fun match(word: String) =
@@ -149,7 +151,9 @@ enum class CategoryIcon(val drawable: Int, words: String) {
 }
 
 /** The entry name spaced into words ("FastFood" is "Fast Food"), for screen readers. */
-val CategoryIcon.label: String get() = name.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ")
+val CategoryIcon.label: String get() = name.replace(wordBoundary, " ")
+
+private val wordBoundary = Regex("(?<=[a-z])(?=[A-Z])")
 
 /** The user's pick, else the icon the name suggests, else null (shown as a letter badge). */
 val Category.shownIcon get() = CategoryIcon.entries.find { it.name == icon } ?: CategoryIcon.detect(name)

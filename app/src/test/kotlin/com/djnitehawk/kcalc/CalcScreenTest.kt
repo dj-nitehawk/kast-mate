@@ -56,6 +56,16 @@ class CalcScreenTest : ComposeTest() {
     }
 
     @Test
+    fun currencySearchDoneWithoutTypingKeepsTheCurrency() {
+        show()
+        calc.updateAmount("123")
+        compose.onNodeWithText("Spending in").performClick()
+        compose.onNodeWithText("Spending in").performImeAction()
+        assertEquals(Currency.LKR, calc.currency)
+        assertEquals("123", calc.amount)
+    }
+
+    @Test
     fun showsProgressWhileFetching() {
         val pending = CompletableDeferred<Rate?>()
         show { pending.await() }
@@ -85,6 +95,7 @@ class CalcScreenTest : ComposeTest() {
         compose.onNodeWithText("Use").performClick()
         compose.onNodeWithText("300.00 LKR = $1").assertIsDisplayed()
         compose.onNodeWithText("Entered by you at", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Next automatic update", substring = true).assertDoesNotExist() // Visa's replaces it anytime
 
         // A manual rate can be replaced by Visa's.
         compose.onNodeWithContentDescription("Update rate").assertIsEnabled().performClick()

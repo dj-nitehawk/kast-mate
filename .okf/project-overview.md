@@ -32,8 +32,9 @@ The user-visible name is **KASTmate** (launcher label, README, release APK name)
   with allocations (reordered by dragging), edited in one dialog together with travel's trip total or home's remaining
   balance. Spent/left are derived from expenses (`BudgetStore.categoryBreakdown`): travel counts the whole trip, home
   only the current month, so home allocations are monthly and start over each month. The unallocated pool is
-  `balance - sum of unspent allocations`, so overspending comes out of the pool. The dialog blocks saves that push the
-  pool negative (or deeper, when overspending already did). Clear All keeps categories; travel zeroes their allocations
+  `balance - sum of unspent allocations`, so overspending comes out of the pool. The dialog blocks saves where allocations push
+  the pool negative (or deeper, when overspending or a trip total below what's spent already did); without claiming
+  allocations, the balance may go negative (owner choice). Clear All keeps categories; travel zeroes their allocations
   (new trip), home keeps them (owner choice). When the active mode has categories, a KAST Add opens a "Select Category"
   expense dialog (no keyboard), deferred until any open dialog closes so dialogs never stack. Each category's icon is detected from its name by a keyword table
   (`CategoryIcon.kt`; no match shows a letter badge) unless the user picked one in the dialog.
@@ -64,7 +65,7 @@ Resources: `app/src/main/res/` (drawables, adaptive launcher icon in `mipmap-any
   show up in the open UI. `CalcStore` is created per activity with `lifecycleScope` for rate fetches
   and shared by all three tabs.
 - KAST import flow: `KastListener` matches `"$<amount> spent at <merchant>"` in `com.kastfinance.app`
-  notifications, records a pending prompt id, and posts the prompt. Add goes to `MainActivity`; Ignore and swipe-dismiss go to `ExpensePromptReceiver`. Both paths run
+  notifications (skipping $0 and amounts past `isMoneyInput`'s cap), records a pending prompt id, and posts the prompt. Add goes to `MainActivity`; Ignore and swipe-dismiss go to `ExpensePromptReceiver`. Both paths run
   `handleExpensePrompt`, which also dismisses KAST's notification through `KastListener.cancelKast` (only a
   connected listener can cancel another app's notifications, so it's skipped while unbound).
 

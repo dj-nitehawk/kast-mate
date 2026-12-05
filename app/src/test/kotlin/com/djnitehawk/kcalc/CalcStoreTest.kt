@@ -124,6 +124,16 @@ class CalcStoreTest : AppTest() {
     }
 
     @Test
+    fun automaticRefreshReplacesAManualRate() {
+        val s = store()
+        assertTrue(s.useManualRate("300"))
+        nextRate = freshRate(310.0)
+        s.refreshRate(force = false)
+        assertEquals(listOf(Currency.LKR), fetched)
+        assertEquals(310.0, s.rate!!.value, 0.0)
+    }
+
+    @Test
     fun failedFetchHoldsOffAutomaticRetriesForAMinute() {
         val s = store()
         s.refreshRate(force = false)
@@ -303,6 +313,16 @@ class CalcStoreTest : AppTest() {
         )
         assertFalse(cost.warn)
         assertEquals("ATM flat fee $3.00 × 3" to 9.0, cost.rows.last())
+    }
+
+    @Test
+    fun bankFeeCountsTowardTheLimitWhenSplitting() {
+        val s = storeWithRate()
+        s.updateAmount("280,000") // 2 withdrawals without the fee, but the fee pushes each over the limit
+        s.updateBankFee("5,000")
+        val cost = s.cost(CalcMode.Atm)
+        assertTrue(cost.note, cost.note.startsWith("Split into 3 withdrawals"))
+        assertEquals("ATM bank fee LKR 5,000.00 × 3" to 50.0, cost.rows[1])
     }
 
     @Test

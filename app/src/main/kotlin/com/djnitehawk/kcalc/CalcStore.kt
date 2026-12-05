@@ -23,7 +23,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
-/** Rates older than this are fetched again automatically. */
+/** Visa rates older than this are fetched again automatically. Manual rates are replaced at any time. */
 const val RATE_MAX_AGE_MS = 4 * 3600 * 1000L
 
 /** After a failed fetch, automatic fetches for that currency wait this long. */
@@ -211,12 +211,12 @@ class CalcStore(
     }
 
     /**
-     * Fetches the Visa rate for [currency] unless the current rate is under 4 hours old or a fetch for it failed under a
-     * minute ago. [force] always fetches.
+     * Fetches the Visa rate for [currency] unless the current rate is a Visa rate under 4 hours old or a fetch for it
+     * failed under a minute ago. [force] skips both checks, but not a fetch already running.
      */
     fun refreshRate(force: Boolean) {
         val c = currency
-        if (c in fetching || (!force && rate?.isFresh == true)) return
+        if (c in fetching || (!force && rate?.let { it.visaDay != null && it.isFresh } == true)) return
         // Screens refresh on every appearance, so without this a failing Visa endpoint is retried on each tab switch.
         if (!force && System.currentTimeMillis() - (failedAt[c] ?: 0) < FAILED_RETRY_MS) {
             fetchFailed = true
@@ -453,5 +453,5 @@ private val numberInput = Regex("""[\d,]*\.?\d*""")
 /** True if [text] is a valid partial number entry (digits, thousands separators, optional dot). */
 fun isNumberInput(text: String) = numberInput.matches(text)
 
-/** Parses text accepted by [isNumberInput], or 0 if it has no digits. */
-fun parseNumber(text: String) = text.replace(",", "").toDoubleOrNull() ?: 0.0
+/** Parses text accepted by [isNumberInput], or 0 if it has no digits or is too long for a Double (pasted). */
+fun parseNumber(text: String) = text.replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0

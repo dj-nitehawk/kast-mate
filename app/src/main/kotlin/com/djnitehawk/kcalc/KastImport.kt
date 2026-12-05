@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.annotation.VisibleForTesting
 
 private const val KAST_PACKAGE = "com.kastfinance.app"
 private const val CHANNEL_ID = "kast_transactions"
@@ -28,7 +29,8 @@ private val spentPattern = Regex("""\$([\d,]+(?:\.\d{1,2})?) spent at (.+)""")
 class KastListener : NotificationListenerService() {
     companion object {
         /** Only a connected listener may cancel another app's notifications. */
-        private var connected: KastListener? = null
+        @VisibleForTesting
+        internal var connected: KastListener? = null
 
         /** Dismisses KAST's notification [key] when the listener is connected; best effort otherwise. */
         fun cancelKast(key: String) {
@@ -61,7 +63,8 @@ class KastListener : NotificationListenerService() {
         val text = listOf(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT)
             .joinToString("\n") { extras.getCharSequence(it)?.toString().orEmpty() }
         val match = spentPattern.find(text) ?: return
-        val cents = parseMoney(match.groupValues[1].replace(",", "")) ?: return
+        // Past isMoneyInput's cap the cents would overflow, and $0 has nothing to add.
+        val cents = match.groupValues[1].replace(",", "").takeIf(::isMoneyInput)?.let(::parseMoney)?.takeIf { it > 0 } ?: return
         promptExpense(cents, match.groupValues[2].trim(), sbn.postTime, sbn.key)
     }
 

@@ -7,7 +7,6 @@ import android.content.ComponentName
 import android.content.Intent
 import android.os.Process
 import android.service.notification.StatusBarNotification
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -35,9 +34,6 @@ class KastImportTest : AppTest() {
     fun createListener() {
         listener = Robolectric.setupService(KastListener::class.java)
     }
-
-    @After
-    fun disconnect() = listener.onListenerDisconnected()
 
     @Suppress("DEPRECATION") // the only public constructor
     private fun sbn(text: String, postTime: Long = 1_000, pkg: String = KAST, id: Int = nextId++, bigText: String? = null) =
@@ -109,6 +105,14 @@ class KastImportTest : AppTest() {
         val sbn = sbn("You made a purchase", bigText = "$5.50 spent at Market")
         listener.onNotificationPosted(sbn)
         assertNotNull(prompt(promptId(550, "Market", sbn)))
+    }
+
+    @Test
+    fun ignoresZeroAndOutOfRangeAmounts() {
+        listener.onNotificationPosted(sbn("$0.00 spent at Card check"))
+        listener.onNotificationPosted(sbn("$92,233,720,368,547,758.08 spent at Glitch"))
+        assertTrue(posted.isEmpty())
+        assertTrue(prefs("kast_prompts").all.isEmpty())
     }
 
     @Test
@@ -197,6 +201,17 @@ class KastImportTest : AppTest() {
         assertTrue(posted.isEmpty())
         assertTrue(prefs("kast_prompts").all.isEmpty())
         assertFalse(kastActive(sbn))
+    }
+
+    @Test
+    fun aRepostAfterAnAnswerPromptsAgain() {
+        val (sbn, _, ignore) = postPurchase()
+        ExpensePromptReceiver().onReceive(app, ignore)
+
+        listener.onNotificationPosted(sbn)
+
+        assertEquals(1, posted.size)
+        assertTrue(prefs("kast_prompts").contains(promptId(812, "UBER EATS", sbn).toString()))
     }
 
     @Test

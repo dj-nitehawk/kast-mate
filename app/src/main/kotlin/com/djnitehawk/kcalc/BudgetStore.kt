@@ -36,6 +36,9 @@ data class Expense(
     val category: String? = null,
 )
 
+/** The expense's date in the device time zone, which is how the log and the breakdowns group it. */
+fun Expense.day(): LocalDate = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
+
 /**
  * A spending category; [allocated] is its share of the trip total in travel, or of each month's budget at home. [icon] is a [CategoryIcon] name picked by
  * the user, overriding the one detected from [name].
@@ -175,7 +178,7 @@ class BudgetStore private constructor(context: Context) {
     ): CategoryBreakdown {
         val month = YearMonth.from(today)
         val counted = if (travel) expenses else expenses.filter {
-            YearMonth.from(Instant.ofEpochMilli(it.time).atZone(ZoneId.systemDefault())) == month
+            YearMonth.from(it.day()) == month
         }
         val byCategory = counted.groupBy { it.category }
         val spends = categories.map { c ->
@@ -198,7 +201,7 @@ class BudgetStore private constructor(context: Context) {
         val starts = List(WEEKS) { month.atDay(1 + it * (days / WEEKS) + minOf(it, days % WEEKS)) }
         val weekExpenses = List(WEEKS) { mutableListOf<Expense>() }
         expenses.forEach {
-            val date = Instant.ofEpochMilli(it.time).atZone(ZoneId.systemDefault()).toLocalDate()
+            val date = it.day()
             if (YearMonth.from(date) == month) weekExpenses[starts.indexOfLast { start -> start <= date }] += it
         }
         val spent = weekExpenses.map { week -> week.sumOf { it.cents } }

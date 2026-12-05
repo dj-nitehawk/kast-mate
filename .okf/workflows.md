@@ -34,7 +34,7 @@ formatter configs. Coverage report and CI: [BUILDING.md](../BUILDING.md#test).
 
 Tests live in `app/src/test/kotlin/com/djnitehawk/kcalc/` and run on Robolectric (JVM, no device).
 - `AppTest.resetAppState` clears each prefs file and the process-wide state (`BudgetStore.reset()`,
-  `CalcStore.failedAt`) before every test; add any new prefs file or static state there.
+  `CalcStore.failedAt`, `KastListener.connected`) before every test; add any new prefs file or static state there.
 - Tests must never call Visa: build `CalcStore` with `testCalc`'s fake fetcher. `MainActivityTest` gets the real
   fetcher, so it caches a fresh rate first.
 - Reading plain (non-semantics) state right after a UI action may need `compose.waitForIdle()`: effects run a frame

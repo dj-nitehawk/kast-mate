@@ -23,6 +23,7 @@ abstract class AppTest {
         listOf("budget", "calc", "kast_prompts", "kast_listener").forEach { prefs(it).edit().clear().commit() }
         BudgetStore.reset()
         CalcStore.failedAt.clear()
+        KastListener.connected = null
     }
 
     fun prefs(name: String): SharedPreferences = app.getSharedPreferences(name, Context.MODE_PRIVATE)

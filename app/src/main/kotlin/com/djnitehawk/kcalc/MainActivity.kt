@@ -40,7 +40,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         calc = CalcStore(applicationContext, lifecycleScope)
-        handlePrompt(intent)
+        // A recreated or relaunched activity gets its old launch intent again, whose prompt id a KAST repost may have
+        // made pending again. Only a fresh launch carries a new Add.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handlePrompt(intent)
         val budget = BudgetStore.get(applicationContext)
         setContent {
             val colors = if (isSystemInDarkTheme()) darkColors else lightColors

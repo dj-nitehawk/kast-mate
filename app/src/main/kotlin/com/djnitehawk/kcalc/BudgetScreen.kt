@@ -119,18 +119,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
 // Fits descenders on the second line (e.g. a travel category's "g").
 private val rowHeight = 64.dp
-private val timeFormat = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 private val dayHeaderFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
 private val dayHeaderYearFormat = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
 private val dayFormat = DateTimeFormatter.ofPattern("MMM d")
@@ -153,8 +149,8 @@ fun BudgetScreen(
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     // Editing a KAST import just to pick its category, so no keyboard.
     var pickingCategory by rememberSaveable { mutableStateOf(false) }
-    // A KAST import whose category picker waits for an open dialog to close, so dialogs don't stack.
-    var pendingPick by rememberSaveable { mutableStateOf<String?>(null) }
+    // KAST imports whose category pickers wait for an open dialog to close, so dialogs don't stack. Oldest first.
+    var pendingPicks by rememberSaveable { mutableStateOf(listOf<String>()) }
     var menuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -180,7 +176,7 @@ fun BudgetScreen(
     // Brings an expense added from outside this screen (a KAST prompt) into view.
     LaunchedEffect(scrollToId) {
         if (scrollToId == null) return@LaunchedEffect
-        if (store.categories.isNotEmpty()) pendingPick = scrollToId
+        if (store.categories.isNotEmpty()) pendingPicks += scrollToId
         val index = logIndex(store.expenses, scrollToId)
         // One item up, so the row isn't hidden under its sticky day header.
         if (index >= 0) listState.animateScrollToItem(index - 1)
@@ -189,11 +185,11 @@ fun BudgetScreen(
 
     val editing = store.expenses.find { it.id == editingId }
     val dialogOpen = editingCategories || confirmingClear || addingExpense || editing != null
-    LaunchedEffect(pendingPick, dialogOpen) {
-        if (pendingPick == null || dialogOpen) return@LaunchedEffect
-        editingId = pendingPick
+    LaunchedEffect(pendingPicks, dialogOpen) {
+        if (pendingPicks.isEmpty() || dialogOpen) return@LaunchedEffect
+        editingId = pendingPicks.first()
         pickingCategory = true
-        pendingPick = null
+        pendingPicks = pendingPicks.drop(1)
     }
 
     // Keeps the rate behind the foreign amounts fresh, as the calculator tabs do.
@@ -303,11 +299,8 @@ fun BudgetScreen(
                         .padding(top = 16.dp, bottom = if (weeks == null && categories == null) 16.dp else 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    val balance = animatedCents(store.balance)
-                    val balanceColor = if (store.balance < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                     Text("Remaining", style = MaterialTheme.typography.labelLarge)
-                    Text(formatMoney(balance), style = MaterialTheme.typography.displaySmall, color = balanceColor)
-                    LocalAmount(calc.localAmount(balance, spendable = true), MaterialTheme.typography.bodyMedium)
+                    Balance(store.balance, calc)
                     // Home: this month's budget is what's left plus what was spent this month, as in the weekly breakdown.
                     // Travel: the whole log is the trip, so it's what's left plus everything spent.
                     val spent = weeks?.sumOf { it.spent } ?: store.expenses.sumOf { it.cents }
@@ -480,8 +473,6 @@ private fun ExpenseLog(
     }
 }
 
-private fun Expense.day(): LocalDate = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
-
 /** Position of the expense [id] in [ExpenseLog], counting its header and the day headers, or -1. */
 private fun logIndex(expenses: List<Expense>, id: String): Int {
     var index = 1
@@ -559,6 +550,15 @@ private fun animatedCents(target: Long): Long {
     return shown
 }
 
+/** The animated balance in USD and locally. Its own scope, so animation frames don't recompose the whole card. */
+@Composable
+private fun Balance(cents: Long, calc: CalcStore) {
+    val shown = animatedCents(cents)
+    val color = if (cents < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    Text(formatMoney(shown), style = MaterialTheme.typography.displaySmall, color = color)
+    LocalAmount(calc.localAmount(shown, spendable = true), MaterialTheme.typography.bodyMedium)
+}
+
 @Composable
 private fun ExpenseRow(
     expense: Expense,
@@ -602,7 +602,7 @@ private fun ExpenseRow(
             // The category's badge when it has one, so rows match the breakdown; else the merchant's initial.
             leadingContent = { if (category != null) InitialBadge(category.name, category.shownIcon) else InitialBadge(name) },
             supportingContent = {
-                val time = timeFormat.format(Instant.ofEpochMilli(expense.time).atZone(ZoneId.systemDefault()))
+                val time = clock(expense.time)
                 Text(if (category == null) time else "$time · ${category.name}", maxLines = 1, overflow = TextOverflow.Ellipsis)
             },
             trailingContent = {
@@ -822,7 +822,8 @@ private val categoryDraftsSaver = listSaver<SnapshotStateList<CategoryDraft>, St
 @Composable
 private fun CategoriesDialog(store: BudgetStore, onDismiss: () -> Unit, onSave: (categories: List<Category>, totalChange: Long) -> Unit) {
     val home = !store.travel
-    val total = if (home) store.balance else store.balance + store.expenses.sumOf { it.cents }
+    // As at opening, like the field: a KAST Add while the dialog is open moves the balance, and saving must keep that.
+    val total = rememberSaveable { if (home) store.balance else store.balance + store.expenses.sumOf { it.cents } }
     // Home's balance is focused and selected, since retyping it is the usual edit there.
     var totalText by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         val text = if (total >= 0) BigDecimal.valueOf(total, 2).toPlainString() else ""
@@ -865,10 +866,12 @@ private fun CategoriesDialog(store: BudgetStore, onDismiss: () -> Unit, onSave: 
 
     val newTotal = parseMoney(totalText.text)
     val categories = drafts.map { Category(it.id, it.name.trim(), parseMoney(it.amount) ?: 0, it.icon.ifEmpty { null }) }
-    val breakdown = store.categoryBreakdown(categories, store.balance + (newTotal ?: total) - total)
+    val balance = store.balance + (newTotal ?: total) - total
+    val breakdown = store.categoryBreakdown(categories, balance)
     val pool = breakdown.unallocated
-    // Overspending alone can push the pool negative; edits that don't deepen that shortfall stay savable.
-    val overallocated = pool < 0 && pool < store.categoryBreakdown().unallocated
+    // Only allocations can block a save. Overspending, or a trip total set below what's spent, can push the pool
+    // negative on its own; that stays savable as long as allocations don't claim any of it or deepen the shortfall.
+    val overallocated = pool < 0 && pool < balance && pool < store.categoryBreakdown().unallocated
     // Rows added and left empty are dropped on save rather than blocking it.
     val saved = store.categories.map { it.id }.toSet()
     val dropped = drafts.map { it.id !in saved && it.name.isBlank() && it.amount.isBlank() }
@@ -1026,7 +1029,7 @@ private fun CategoriesDialog(store: BudgetStore, onDismiss: () -> Unit, onSave: 
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (valid && newTotal != null) onSave(categories.filterIndexed { i, _ -> !dropped[i] }, newTotal - total) }, enabled = valid) { Text("Save") }
+            TextButton(onClick = { if (valid) onSave(categories.filterIndexed { i, _ -> !dropped[i] }, newTotal - total) }, enabled = valid) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -1114,7 +1117,7 @@ private fun IconPickerDialog(current: CategoryIcon?, detected: CategoryIcon?, on
 
 
 /**
- * Edits [expense], or adds a new one when it is null. Shows [categories] as chips to pick from (none in home mode).
+ * Edits [expense], or adds a new one when it is null. Shows [categories] as chips to pick from.
  * [pickingCategory] is for a KAST import, already recorded: the keyboard stays down, and dismissing just leaves it
  * uncategorized.
  */

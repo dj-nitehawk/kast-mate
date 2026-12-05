@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -98,6 +99,28 @@ class MainActivityTest : AppTest() {
         compose.waitForIdle()
         assertEquals(1, BudgetStore.get(app).expenses.size)
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun recreatingAfterAKastAddLeavesARepostedPromptAlone() {
+        ActivityScenario.launch<MainActivity>(addIntent()).use { scenario ->
+            compose.onNodeWithText("Uber Eats").assertIsDisplayed()
+            prefs("kast_prompts").edit().putBoolean("7", true).commit() // KAST reposted the same notification
+            scenario.recreate()
+            compose.waitForIdle()
+        }
+        assertEquals(1, BudgetStore.get(app).expenses.size)
+        assertTrue(prefs("kast_prompts").contains("7"))
+    }
+
+    @Test
+    fun relaunchFromRecentsDoesNotReplayAKastAdd() {
+        val relaunch = addIntent().addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        ActivityScenario.launch<MainActivity>(relaunch).use {
+            compose.onNodeWithText("No expenses yet").assertIsDisplayed()
+        }
+        assertTrue(BudgetStore.get(app).expenses.isEmpty())
+        assertTrue(prefs("kast_prompts").contains("7"))
     }
 
     @Test

@@ -47,6 +47,7 @@ class FormattingTest {
         assertEquals(12.0, parseNumber("12."), 0.0)
         assertEquals(0.0, parseNumber(""), 0.0)
         assertEquals(0.0, parseNumber("."), 0.0)
+        assertEquals(0.0, parseNumber("9".repeat(400)), 0.0) // past Double range: would be Infinity
     }
 
     @Test

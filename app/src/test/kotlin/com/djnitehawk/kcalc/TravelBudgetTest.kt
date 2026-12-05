@@ -193,6 +193,18 @@ class TravelBudgetTest : ComposeTest() {
     }
 
     @Test
+    fun tripTotalCanDropBelowWhatsSpentWhenNoAllocationClaimsAnything() {
+        budget.updateBalance(100_000)
+        budget.addExpense(50_000, "Hotel", null)
+        show()
+        editBudget()
+        field(0).performTextReplacement("400")
+        compose.onNodeWithText("−$100.00 unallocated").assertExists()
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        assertEquals(-10_000, budget.balance)
+    }
+
+    @Test
     fun iconPickerOverridesAndRestoresTheDetectedIcon() {
         budget.updateCategories(listOf(food), 10_000)
         show()
@@ -375,6 +387,30 @@ class TravelBudgetTest : ComposeTest() {
         compose.onNodeWithText("Select Category").assertIsDisplayed()
         compose.onNodeWithText("Dismiss").performClick()
         assertNull(budget.expenses.single().category)
+    }
+
+    @Test
+    fun twoKastImportsWhileADialogIsOpenBothAskForACategory() {
+        budget.updateCategories(listOf(food), 10_000)
+        val first = budget.addExpense(812, "UBER EATS", null)
+        show()
+        compose.runOnIdle {
+            host.adding = true
+            host.scrollToId = first.id
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { host.scrollToId = budget.addExpense(500, "GRAB", null).id }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Select Category").assertIsDisplayed()
+        compose.onNode(hasText("Food") and !hasSetTextAction()).performClick()
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Select Category").assertIsDisplayed()
+        compose.onNode(hasText("Food") and !hasSetTextAction()).performClick()
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Select Category").assertDoesNotExist()
+        assertEquals(listOf("food", "food"), budget.expenses.map { it.category })
     }
 
     @Test

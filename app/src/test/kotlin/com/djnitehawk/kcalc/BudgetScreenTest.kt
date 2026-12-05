@@ -389,6 +389,51 @@ class BudgetScreenTest : ComposeTest() {
     }
 
     @Test
+    fun clearAllDropsAPendingUndo() {
+        budget.addExpense(100, "Lunch", null)
+        show()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Lunch").performTouchInput { swipeLeft() }
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithText("Undo").assertExists()
+        compose.mainClock.autoAdvance = true
+
+        menu("Clear All")
+        compose.onNodeWithText("Clear").performClick()
+        compose.onNodeWithText("Undo").assertDoesNotExist()
+        assertTrue(budget.expenses.isEmpty())
+        assertEquals(0, budget.balance)
+    }
+
+    @Test
+    fun onlyTheLatestDeletionCanBeUndone() {
+        val lunch = budget.addExpense(100, "Lunch", null)
+        val taxi = budget.addExpense(200, "Taxi", null)
+        show()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Lunch").performTouchInput { swipeLeft() }
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithText("Taxi").performTouchInput { swipeLeft() }
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithText("Undo").performClick()
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(listOf(taxi), budget.expenses.toList())
+        assertEquals(-200, budget.balance)
+        assertFalse(lunch in budget.expenses)
+    }
+
+    @Test
+    fun kastAddWhileEditBudgetIsOpenStaysDeducted() {
+        budget.updateBalance(100_000)
+        show()
+        menu("Edit Budget")
+        compose.onNodeWithText("Remaining balance").assertIsDisplayed()
+        compose.runOnIdle { budget.addExpense(5_000, "UBER EATS", null) } // a KAST Add arriving via onNewIntent
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(95_000, budget.balance)
+    }
+
+    @Test
     fun switchingModesDropsAPendingUndo() {
         budget.addExpense(100, "Lunch", null)
         show()
