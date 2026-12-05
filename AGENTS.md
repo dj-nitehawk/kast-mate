@@ -41,5 +41,5 @@ Subject to project conventions in `.okf/conventions.md` and this file:
 
 - Focused, minimal changes; prefer existing patterns.
 - Do not hand-edit generated or local-state directories: `build/`, `.gradle/`, `.kotlin/`, `.serena/`.
-- Persisted `SharedPreferences` keys and JSON fields ([inventory](.okf/project-overview.md#persistence)) are user data on the phone with no migration layer; don't rename or reshape them without an explicit migration.
-- If behavior changes, run `./gradlew assembleDebug` at minimum (there are no automated tests). If not run, state the blocker.
+- Persisted `SharedPreferences` keys and JSON fields ([inventory](.okf/project-overview.md#persistence)) are user data on the phone with no migration layer; don't rename or reshape them without an explicit migration. `PersistenceTest` locks the format; change it only together with a migration.
+- If behavior changes, add or update tests ([testing](.okf/workflows.md#verification)) and run `./gradlew testDebugUnitTest` at minimum. If not run, state the blocker.

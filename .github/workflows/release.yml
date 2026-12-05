@@ -20,8 +20,18 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
+      # Robolectric downloads its Android runtime here on first use; setup-gradle doesn't cache it.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-
+
       - name: Install Android SDK packages
         run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+
+      - name: Run tests
+        run: ./gradlew testDebugUnitTest
 
       - name: Build signed APK
         env:

@@ -9,7 +9,7 @@ Compact operational knowledge for agents. Reading gates, authority, and update r
 ## Core reading order
 * [Project Overview](project-overview.md): purpose, capabilities, layout, boundaries, persistence
 * [Conventions](conventions.md): coding and design rules
-* [Workflows](workflows.md): build, deploy, verification (no automated tests)
+* [Workflows](workflows.md): build, deploy, verification (Robolectric tests)
 * [Gotchas](gotchas.md): traps and when to update OKF
 
 ## Maintenance

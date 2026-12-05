@@ -33,6 +33,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // For createDebugUnitTestCoverageReport.
+            enableUnitTestCoverage = true
+        }
         release {
             signingConfig = signingConfigs.findByName("release")
         }
@@ -41,10 +45,30 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        // Robolectric needs the merged resources and manifest.
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Robolectric loads app classes in its own class loader; without this, coverage misses them.
+            it.extensions.configure<JacocoTaskExtension> {
+                isIncludeNoLocationClasses = true
+                excludes = listOf("jdk.internal.*")
+            }
+        }
+    }
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
+    implementation(composeBom)
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
+
+    testImplementation(composeBom)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.test:core:1.7.0")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
 }

@@ -25,6 +25,19 @@ The app is built from the command line with Gradle, no Android Studio.
 
 Output: `app/build/outputs/apk/debug/app-debug.apk`
 
+## Test
+
+```fish
+./gradlew testDebugUnitTest
+```
+
+The tests run on the JVM with Robolectric, so no phone or emulator is needed (the first run downloads Robolectric's
+Android runtime). The report is at `app/build/reports/tests/testDebugUnitTest/index.html`. For line and branch coverage,
+run `./gradlew createDebugUnitTestCoverageReport` and open `app/build/reports/coverage/test/debug/index.html`.
+
+GitHub Actions runs the tests on every pull request (`.github/workflows/test.yml`), and the release workflow runs them
+before building, so a failing test stops the release.
+
 ## Deploy to the phone
 
 Build and install in one step:

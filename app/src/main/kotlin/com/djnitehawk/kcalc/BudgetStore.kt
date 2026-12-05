@@ -1,6 +1,7 @@
 package com.djnitehawk.kcalc
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -257,12 +258,18 @@ class BudgetStore private constructor(context: Context) {
 
         /** Shared instance, so expenses added from notification actions show up in the open UI. */
         fun get(context: Context) = instance ?: BudgetStore(context.applicationContext).also { instance = it }
+
+        /** Drops the shared instance, so the next [get] loads from prefs again. */
+        @VisibleForTesting
+        internal fun reset() {
+            instance = null
+        }
     }
 }
 
 private val moneyFormat = DecimalFormat("#,##0.00", DecimalFormatSymbols(Locale.US))
 // Capped well below Long cents, which would otherwise wrap silently.
-private val moneyInput = Regex("""\d{0,9}\.?\d{0,2}""")
+private val moneyInput = Regex("""\d{0,9}(\.\d{0,2})?""")
 
 fun formatMoney(cents: Long): String =
     (if (cents < 0) "-$" else "$") + moneyFormat.format(BigDecimal.valueOf(abs(cents), 2))

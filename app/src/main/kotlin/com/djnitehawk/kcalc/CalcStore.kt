@@ -1,6 +1,7 @@
 package com.djnitehawk.kcalc
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -139,8 +140,15 @@ data class Cost(
     val rows: List<Pair<String, Double>> = emptyList(),
 )
 
-/** Shared state of the ATM and card purchase calculators, persisted in SharedPreferences. */
-class CalcStore(context: Context, private val scope: CoroutineScope) {
+/**
+ * Shared state of the ATM and card purchase calculators, persisted in SharedPreferences. [fetchRate] gets Visa's rate
+ * for a currency, or null on failure.
+ */
+class CalcStore(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val fetchRate: suspend (Currency) -> Rate? = { fetchVisaRate(it) },
+) {
     private val prefs = context.getSharedPreferences("calc", Context.MODE_PRIVATE)
 
     var currency by mutableStateOf(Currency.entries.find { it.name == prefs.getString(KEY_CURRENCY, null) } ?: Currency.LKR)
@@ -217,7 +225,7 @@ class CalcStore(context: Context, private val scope: CoroutineScope) {
         fetching += c
         scope.launch {
             val fetched = try {
-                fetchVisaRate(c)
+                fetchRate(c)
             } finally {
                 fetching -= c
             }
@@ -304,15 +312,16 @@ class CalcStore(context: Context, private val scope: CoroutineScope) {
         prefs.edit().putString(KEY_RATE + c.name, o.toString()).apply()
     }
 
-    private companion object {
-        const val KEY_CURRENCY = "currency"
-        const val KEY_AMOUNT = "amount"
-        const val KEY_BANK_FEE = "bankFee"
-        const val KEY_FEES = "fees"
-        const val KEY_RATE = "rate."
+    companion object {
+        private const val KEY_CURRENCY = "currency"
+        private const val KEY_AMOUNT = "amount"
+        private const val KEY_BANK_FEE = "bankFee"
+        private const val KEY_FEES = "fees"
+        private const val KEY_RATE = "rate."
 
         /** Last failed fetch per currency, process-wide so a recreated activity doesn't retry early. */
-        val failedAt = mutableMapOf<Currency, Long>()
+        @VisibleForTesting
+        internal val failedAt = mutableMapOf<Currency, Long>()
     }
 }
 
@@ -377,15 +386,19 @@ private fun purchaseCost(amount: Double, rate: Double, fees: Fees, c: Currency):
 }
 
 /**
- * Fetches today's Visa rate for [c], falling back to the previous two days' rates.
+ * Fetches today's Visa rate for [c] from [endpoint], falling back to the previous two days' rates.
  * Returns null if Visa can't be reached or has no usable rate.
  */
-private suspend fun fetchVisaRate(c: Currency): Rate? = withContext(Dispatchers.IO) {
+@VisibleForTesting
+internal suspend fun fetchVisaRate(
+    c: Currency,
+    endpoint: String = "https://usa.visa.com/cmsapi/fx/rates",
+): Rate? = withContext(Dispatchers.IO) {
     for (daysBack in 0L..2L) {
         val day = LocalDate.now().minusDays(daysBack).format(visaDate)
         val d = URLEncoder.encode(day, "UTF-8")
         val url = URI(
-            "https://usa.visa.com/cmsapi/fx/rates?amount=1&fee=0&utcConvertedDate=$d&exchangedate=$d" +
+            "$endpoint?amount=1&fee=0&utcConvertedDate=$d&exchangedate=$d" +
                 "&fromCurr=${c.name}&toCurr=USD"
         ).toURL()
         val connection = url.openConnection() as HttpURLConnection
@@ -410,7 +423,8 @@ private suspend fun fetchVisaRate(c: Currency): Rate? = withContext(Dispatchers.
 }
 
 /** Finds the rate in Visa's response, accepting either direction as long as it is plausible for [c]. */
-private fun parseVisaRate(json: JSONObject, c: Currency): Double? {
+@VisibleForTesting
+internal fun parseVisaRate(json: JSONObject, c: Currency): Double? {
     val o = json.optJSONObject("originalValues") ?: JSONObject()
     val candidates = listOf(
         o to "fxRateVisa", json to "fxRateVisa", o to "fxRateWithAdditionalFee", json to "conversionRate",

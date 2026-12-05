@@ -15,14 +15,14 @@ tags: [gotcha, maintain]
   endpoint isn't hit on each tab switch. "Update rate" (`force`) skips both checks but is disabled while a fresh
   Visa rate exists.
 - Replacement endpoint, if the old one stops working: the current calculator page
-  (`visa.com/en-us/personal/travel/exchange-rate-calculator`) calls
-  `https://www.visa.com/en-us/api/currency-exchange` with the same query params and the same JSON shape
-  (`originalValues.fxRateVisa`). Both worked as of Dec 2026. The direction differs: the old endpoint answers
-  `fromCurr=X&toCurr=USD` with X per USD, the new one with USD per X. To switch, change the URL in `fetchVisaRate`
-  and swap the params to `fromCurr=USD&toCurr=${c.name}`, which returns X per USD. Don't rely on
-  `parseVisaRate`'s inverse fallback instead: for currencies near 1 (EUR, GBP, CHF) both directions fall inside
-  `min..max`, so it would keep the inverted rate. Not yet tested from the app, so check the Cloudflare user-agent
-  behavior above still holds on that host.
+  (`visa.com/en-us/personal/travel/exchange-rate-calculator`) calls `https://www.visa.com/en-us/api/currency-exchange`
+  with the same query params and the same JSON shape (`originalValues.fxRateVisa`). Both worked as of Dec 2026. The
+  direction differs: the old endpoint answers `fromCurr=X&toCurr=USD` with X per USD, the new one with USD per X. To
+  switch, change the `endpoint` default in `fetchVisaRate` and swap the params to `fromCurr=USD&toCurr=${c.name}`,
+  which returns X per USD (and update `VisaRateTest`'s request checks). Don't rely on `parseVisaRate`'s inverse
+  fallback instead: for currencies near 1 (EUR, GBP, CHF) both directions fall inside `min..max`, so it would keep the
+  inverted rate. Not yet tested from the app, so check the Cloudflare user-agent behavior above still holds on that
+  host.
 - Both endpoints accept currencies missing from the page's dropdown (e.g. LKR, KHR). The `Currency` enum covers the
   dropdown except USD and the euro-replaced HRK and BGN, plus LKR.
 - `handleExpensePrompt` answers each prompt id once via the `kast_prompts` prefs: Android can redeliver an old Add
@@ -38,6 +38,10 @@ tags: [gotcha, maintain]
   notifications newer than `lastPostTime`, which also keeps answered ones still in the shade from prompting again.
 - Debug APKs are over 30 MB (no R8; release builds need a signing config). The "Unable to strip
   libandroidx.graphics.path.so" build warning is harmless.
+- Robolectric tests run on a 320dp-wide screen (`app/src/test/resources/robolectric.properties`), the platform's
+  preferred dialog width. On a wider screen, a platform-width dialog (e.g. `AlertDialog`) holding a focused text field
+  is re-measured forever: Compose never goes idle, the test fails after 60 s with `AppNotIdleException`, and later
+  tests in the run may fail with out-of-memory errors.
 
 ## When to update OKF
 Evaluate OKF (per [AGENTS.md](../AGENTS.md)) when a change touches:

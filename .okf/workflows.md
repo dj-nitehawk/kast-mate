@@ -29,10 +29,20 @@ server on the host; sandboxed `adb` then connects to it on port 5037.
   won't install over existing ones.
 
 ## Verification
-There are no automated tests, lint, or formatter configs. After a change, `./gradlew assembleDebug` is the minimum
-check (it compiles Kotlin); behavior changes need a manual check on the phone. To run the full listener flow (parse,
-prompt, Add / Ignore) without a real purchase, make a temporary, uncommitted build whose two `KAST_PACKAGE` checks
-in `KastListener` also accept `com.android.shell`, install it, then post
+`./gradlew testDebugUnitTest` is the minimum check after a change (it also compiles Kotlin); there are no lint or
+formatter configs. Coverage report and CI: [BUILDING.md](../BUILDING.md#test).
+
+Tests live in `app/src/test/kotlin/com/djnitehawk/kcalc/` and run on Robolectric (JVM, no device).
+- `AppTest.resetAppState` clears each prefs file and the process-wide state (`BudgetStore.reset()`,
+  `CalcStore.failedAt`) before every test; add any new prefs file or static state there.
+- Tests must never call Visa: build `CalcStore` with `testCalc`'s fake fetcher. `MainActivityTest` gets the real
+  fetcher, so it caches a fresh rate first.
+- Reading plain (non-semantics) state right after a UI action may need `compose.waitForIdle()`: effects run a frame
+  later.
+
+Changes visible only on the device (layout, real notifications) still need a manual check on the phone. To run the
+full listener flow (parse, prompt, Add / Ignore) without a real purchase, make a temporary, uncommitted build whose
+two `KAST_PACKAGE` checks in `KastListener` also accept `com.android.shell`, install it, then post
 `adb shell "cmd notification post -t KAST <unique-tag> '\$8.12 spent at Test Cafe'"` (listener access must be
 granted; Add records a real expense). Revert the checks and reinstall afterwards. The Add path alone can be faked on a debug
 build: with kCalc's process dead (`run-as com.djnitehawk.kcalc kill -9 <pid>`, not force-stop, which unbinds the

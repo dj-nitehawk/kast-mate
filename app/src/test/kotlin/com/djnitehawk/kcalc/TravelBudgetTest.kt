@@ -1,0 +1,392 @@
+package com.djnitehawk.kcalc
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/** Travel mode: the trip card with its category breakdown, the Edit Budget dialog, and category picking. */
+class TravelBudgetTest : ComposeTest() {
+    private val budget get() = BudgetStore.get(app)
+    private lateinit var host: BudgetHost
+
+    private val food = Category("food", "Food", 10_000)
+    private val taxi = Category("taxi", "Taxi", 0)
+
+    @Before
+    fun startTravelling() {
+        budget.switchMode("LKR")
+    }
+
+    private fun show() {
+        host = BudgetHost(budget, testCalc())
+        compose.setContent { host.Content() }
+    }
+
+    /** The Edit Budget dialog's text fields: the trip total, then each category's name and allocation. */
+    private fun field(index: Int) = compose.onAllNodes(hasSetTextAction())[index]
+
+    private fun editBudget() {
+        menu("Edit Budget")
+        compose.onNodeWithText("Trip total").assertIsDisplayed()
+    }
+
+    @Test
+    fun tripCardBreaksSpendingDownByCategory() {
+        budget.updateCategories(listOf(food, taxi), 30_000)
+        budget.addExpense(4_000, "Lunch", null, time = 3, category = "food")
+        budget.addExpense(1_500, "Ride", null, time = 2, category = "taxi")
+        budget.addExpense(500, "Stamps", null, time = 1)
+        show()
+
+        compose.onNodeWithText("Travel Budget").assertIsDisplayed()
+        compose.onNodeWithText("$60.00 of $300.00 spent this trip", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Ride").assertIsDisplayed()
+        compose.onNodeWithText(" · Taxi", substring = true).assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Show categories").performClick()
+        compose.onNodeWithText("$40.00 of\u00A0$100.00", substring = true).assertExists()
+        compose.onNodeWithText("$60.00 left", substring = true).assertExists()
+        compose.onNodeWithText("$15.00 spent", substring = true).assertExists() // Taxi only tracks spending
+        compose.onNodeWithText("Uncategorized", substring = true).assertExists()
+        compose.onNodeWithText("$5.00 spent", substring = true).assertExists()
+        compose.onNodeWithText("Unallocated", substring = true).assertExists()
+        compose.onNodeWithText("$180.00", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Hide categories").performClick()
+        compose.onNodeWithContentDescription("Show categories").assertExists()
+    }
+
+    @Test
+    fun overspentCategoryShowsHowFarOver() {
+        budget.updateCategories(listOf(food), 10_000)
+        budget.addExpense(15_000, "Feast", null, category = "food")
+        show()
+        compose.onNodeWithContentDescription("Show categories").performClick()
+        compose.onNodeWithText("Over by $50.00", substring = true).assertExists()
+        compose.onNodeWithText("-$50.00", substring = true).assertExists()
+    }
+
+    @Test
+    fun noCategoriesMeansNoBreakdown() {
+        budget.updateBalance(5_000)
+        show()
+        compose.onNodeWithText("$0.00 of $50.00 spent this trip", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Show categories").assertDoesNotExist()
+    }
+
+    @Test
+    fun editBudgetSavesCategoriesAndTheTripTotal() {
+        show()
+        editBudget()
+        field(0).assertTextContains("0.00")
+        compose.onNodeWithText("Add Category").performClick()
+        field(1).performTextReplacement("Food")
+        field(2).performTextReplacement("100")
+        compose.onNodeWithText("-$100.00 unallocated: lower a category or raise the total", substring = true).assertExists()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+
+        field(0).performTextReplacement("50x") // rejected
+        field(0).performTextReplacement("500")
+        compose.onNodeWithText("$400.00 unallocated", substring = true).assertExists()
+        compose.onNodeWithText("Save").performClick()
+
+        assertEquals(1, budget.categories.size)
+        assertEquals("Food", budget.categories[0].name)
+        assertEquals(10_000, budget.categories[0].allocated)
+        assertEquals(50_000, budget.balance)
+        compose.onNodeWithText("Trip total").assertDoesNotExist()
+    }
+
+    @Test
+    fun longPressOnTheCardOpensEditBudget() {
+        show()
+        compose.onNodeWithText("Remaining", substring = true).performTouchInput { longClick() }
+        compose.onNodeWithText("Trip total").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Trip total").assertDoesNotExist()
+    }
+
+    @Test
+    fun namesMustBePresentAndUnique() {
+        show()
+        editBudget()
+        field(0).performTextReplacement("500")
+        compose.onNodeWithText("Add Category").performClick()
+        compose.onNodeWithText("Add Category").performClick()
+        compose.onNodeWithText("Add Category").performClick() // left empty, so dropped on save
+        field(1).performTextReplacement("Food")
+        field(3).performTextReplacement(" food ")
+        compose.onNodeWithText("Name already used", substring = true).assertExists()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+
+        field(3).performTextReplacement("")
+        field(4).performTextReplacement("5")
+        compose.onNodeWithText("Name needed", substring = true).assertExists()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+
+        field(3).performTextReplacement("Taxi")
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        assertEquals(listOf("Food" to 0L, "Taxi" to 500L), budget.categories.map { it.name to it.allocated })
+    }
+
+    @Test
+    fun deletingACategoryUncategorizesItsExpenses() {
+        budget.updateCategories(listOf(food, taxi), 20_000)
+        budget.addExpense(1_000, "Lunch", null, category = "food")
+        show()
+        editBudget()
+        compose.onAllNodesWithContentDescription("Delete category")[0].performClick()
+        compose.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf(taxi), budget.categories.toList())
+        assertNull(budget.expenses.single().category)
+    }
+
+    @Test
+    fun dialogShowsEachCategorysSpending() {
+        val hotel = Category("hotel", "Hotel", 20_000)
+        budget.updateCategories(listOf(food, taxi, hotel), 50_000)
+        budget.addExpense(15_000, "Feast", null, category = "food")
+        budget.addExpense(1_000, "Ride", null, category = "taxi")
+        budget.addExpense(5_000, "Night", null, category = "hotel")
+        show()
+        editBudget()
+        compose.onNodeWithText("$150.00 spent, over by $50.00").assertExists()
+        compose.onNodeWithText("$10.00 spent").assertExists()
+        compose.onNodeWithText("$50.00 spent, $150.00 left").assertExists()
+    }
+
+    @Test
+    fun overspendingAloneStaysSavableButDeepeningItIsNot() {
+        budget.updateCategories(listOf(food), 10_000)
+        budget.addExpense(15_000, "Feast", null, category = "food")
+        show()
+        editBudget()
+        compose.onNodeWithText("-$50.00 unallocated", substring = true).assertExists()
+        compose.onNodeWithText("Save").assertIsEnabled()
+
+        field(2).performTextReplacement("200")
+        compose.onNodeWithText("-$100.00 unallocated: lower a category or raise the total", substring = true).assertExists()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+    }
+
+    @Test
+    fun iconPickerOverridesAndRestoresTheDetectedIcon() {
+        budget.updateCategories(listOf(food), 10_000)
+        show()
+        editBudget()
+        compose.onNode(hasClickLabel("Change icon")).performClick()
+        compose.onNodeWithText("Category Icon").assertIsDisplayed()
+        compose.onNode(hasText("Cancel") and hasAnyAncestor(hasAnyDescendant(hasText("Category Icon")))).performClick()
+        compose.onNodeWithText("Category Icon").assertDoesNotExist()
+
+        compose.onNode(hasClickLabel("Change icon")).performClick()
+        compose.onNodeWithContentDescription("Pizza").performClick()
+        compose.onNodeWithText("Category Icon").assertDoesNotExist()
+        compose.onNodeWithText("Save").performClick()
+        assertEquals("Pizza", budget.categories.single().icon)
+
+        editBudget()
+        compose.onNode(hasClickLabel("Change icon")).performClick()
+        compose.onNodeWithText("Automatic").performClick()
+        compose.onNodeWithText("Save").performClick()
+        assertNull(budget.categories.single().icon)
+    }
+
+    @Test
+    fun dragHandleReordersCategories() {
+        budget.updateCategories(listOf(food, taxi), 10_000)
+        show()
+        editBudget()
+        compose.onAllNodesWithContentDescription("Drag to reorder")[0].performTouchInput {
+            down(center)
+            repeat(20) { moveBy(Offset(0f, 15f)) }
+            up()
+        }
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(listOf("taxi", "food"), budget.categories.map { it.id })
+
+        editBudget()
+        compose.onAllNodesWithContentDescription("Drag to reorder")[1].performTouchInput {
+            down(center)
+            repeat(20) { moveBy(Offset(0f, -15f)) }
+            up()
+        }
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(listOf("food", "taxi"), budget.categories.map { it.id })
+    }
+
+    @Test
+    fun draggingPastTheListEdgeScrollsIt() {
+        val many = List(12) { Category("c$it", "Place $it", 0) }
+        budget.updateCategories(many, 10_000)
+        show()
+        editBudget()
+        fun row(name: String) = compose.onNode(hasSetTextAction() and hasText(name))
+        row("Place 1").assertIsDisplayed()
+        row("Place 7").assertIsNotDisplayed()
+        // The auto-scroll loop runs every frame while a row is held, so step frames by hand until it is let go.
+        compose.mainClock.autoAdvance = false
+
+        // Holding the first row past the bottom edge scrolls the list down under it.
+        hold(compose.onAllNodesWithContentDescription("Drag to reorder")[0], dy = 40f)
+        row("Place 7").assertIsDisplayed()
+        row("Place 1").assertIsNotDisplayed()
+
+        // Holding a row past the top edge scrolls back up.
+        hold(compose.onAllNodesWithContentDescription("Drag to reorder")[4], dy = -40f)
+        row("Place 1").assertIsDisplayed()
+        compose.mainClock.autoAdvance = true
+
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(many.map { it.id }.toSet(), budget.categories.map { it.id }.toSet())
+        assertTrue(budget.categories.indexOfFirst { it.id == "c0" } > 3) // dragged further than the first screen
+    }
+
+    /** Drags [handle] [dy] px per frame for 20 frames, holds it there for 2 s, then lets go. */
+    private fun hold(handle: SemanticsNodeInteraction, dy: Float) {
+        handle.performTouchInput { down(center) }
+        repeat(20) {
+            compose.mainClock.advanceTimeByFrame()
+            handle.performTouchInput { moveBy(Offset(0f, dy)) }
+        }
+        compose.mainClock.advanceTimeBy(2_000)
+        handle.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(500)
+    }
+
+    @Test
+    fun cancelledDragLeavesTheDialogUsable() {
+        budget.updateCategories(listOf(food, taxi), 10_000)
+        show()
+        editBudget()
+        compose.onAllNodesWithContentDescription("Drag to reorder")[0].performTouchInput {
+            down(center)
+            repeat(5) { moveBy(Offset(0f, 10f)) }
+            cancel()
+        }
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        assertEquals(setOf("food", "taxi"), budget.categories.map { it.id }.toSet())
+    }
+
+    @Test
+    fun editsSurviveActivityRecreation() {
+        budget.updateCategories(listOf(food), 10_000)
+        host = BudgetHost(budget, testCalc())
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { host.Content() }
+        editBudget()
+        field(1).performTextReplacement("Dining")
+        field(2).performTextReplacement("150")
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.onNode(hasSetTextAction() and hasText("Dining")).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("150")).assertIsDisplayed()
+    }
+
+    @Test
+    fun cancelDiscardsEdits() {
+        budget.updateCategories(listOf(food), 10_000)
+        show()
+        editBudget()
+        field(1).performTextReplacement("Dining")
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(listOf(food), budget.categories.toList())
+    }
+
+    @Test
+    fun addExpensePicksACategoryWithChips() {
+        budget.updateCategories(listOf(food, taxi), 10_000)
+        show()
+        compose.onNodeWithContentDescription("Add expense").performClick()
+        compose.onNode(hasText("Taxi") and !hasSetTextAction()).performClick().assertIsSelected()
+        compose.onNode(hasText("Taxi") and !hasSetTextAction()).performClick().assertIsNotSelected()
+        compose.onNode(hasText("Food") and !hasSetTextAction()).performClick()
+        compose.onNodeWithText("Amount").performTextReplacement("12")
+        compose.onNodeWithText("Add").performClick()
+
+        assertEquals("food", budget.expenses.single().category)
+    }
+
+    @Test
+    fun savingAnExpenseWhoseCategoryIsGoneUncategorizesIt() {
+        budget.updateCategories(listOf(food), 10_000)
+        budget.addExpense(500, "Lunch", null, category = "deleted")
+        show()
+        compose.onNodeWithText("Lunch").performClick()
+        compose.onNodeWithText("Edit Expense").assertIsDisplayed()
+        compose.onNodeWithText("Save").performClick()
+        assertNull(budget.expenses.single().category)
+    }
+
+    @Test
+    fun kastImportAsksForACategory() {
+        budget.updateCategories(listOf(food), 10_000)
+        val imported = budget.addExpense(812, "UBER EATS", null)
+        show()
+
+        compose.runOnIdle { host.scrollToId = imported.id }
+        compose.onNodeWithText("Select Category").assertIsDisplayed()
+        compose.onNodeWithText("Dismiss").assertIsDisplayed()
+        compose.onNode(hasText("Food") and !hasSetTextAction()).performClick()
+        compose.onNodeWithText("Save").performClick()
+
+        assertEquals("food", budget.expenses.single().category)
+        assertNull(host.scrollToId)
+    }
+
+    @Test
+    fun kastCategoryPickWaitsForAnOpenDialog() {
+        budget.updateCategories(listOf(food), 10_000)
+        val imported = budget.addExpense(812, "UBER EATS", null)
+        show()
+
+        compose.runOnIdle {
+            host.adding = true
+            host.scrollToId = imported.id
+        }
+        compose.onNodeWithText("Add Expense").assertIsDisplayed()
+        compose.onNodeWithText("Select Category").assertDoesNotExist()
+
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Select Category").assertIsDisplayed()
+        compose.onNodeWithText("Dismiss").performClick()
+        assertNull(budget.expenses.single().category)
+    }
+
+    @Test
+    fun clearAllKeepsCategoriesWithNothingAllocated() {
+        budget.updateCategories(listOf(food), 10_000)
+        show()
+        menu("Clear All")
+        compose.onNodeWithText(
+            "This deletes every travel expense and resets the balance to $0.00. Categories stay, with nothing allocated.",
+        ).assertIsDisplayed()
+        compose.onNodeWithText("Clear").performClick()
+        assertEquals(listOf(food.copy(allocated = 0)), budget.categories.toList())
+        assertTrue(budget.expenses.isEmpty())
+    }
+}
