@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -90,7 +91,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -107,6 +107,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
@@ -409,11 +410,14 @@ fun BudgetScreen(
                 Text("This deletes every ${if (store.travel) "travel " else ""}expense and resets the balance to ${formatMoney(0)}.$categories")
             },
             confirmButton = {
-                TextButton(onClick = {
-                    store.clearAll()
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    confirmingClear = false
-                }) { Text("Clear") }
+                TextButton(
+                    onClick = {
+                        store.clearAll()
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        confirmingClear = false
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Clear") }
             },
             dismissButton = { TextButton(onClick = { confirmingClear = false }) { Text("Cancel") } },
         )
@@ -431,7 +435,7 @@ private fun ExpenseLog(
     header: @Composable ColumnScope.() -> Unit,
 ) {
     val today = LocalDate.now()
-    val categoryNames = store.categories.associate { it.id to it.name }
+    val categoriesById = store.categories.associateBy { it.id }
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxWidth(),
@@ -444,18 +448,28 @@ private fun ExpenseLog(
         }
         if (store.expenses.isEmpty()) {
             item {
-                Box(Modifier.fillParentMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier.fillParentMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text("No expenses yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "Tap + to add one, or turn on KAST Notifications in the ⋮ menu.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
         }
         // Keep in step with logIndex.
         store.expenses.groupBy { it.day() }.forEach { (day, expenses) ->
-            stickyHeader(key = day.toString()) { DayHeader(day, today) }
+            stickyHeader(key = day.toString()) { DayHeader(day, today, expenses.sumOf { it.cents }) }
             items(expenses, key = { it.id }) { expense ->
                 ExpenseRow(
                     expense,
-                    categoryNames[expense.category],
+                    categoriesById[expense.category],
                     calc,
                     onDelete = { onDelete(expense) },
                     onEdit = { onEdit(expense) },
@@ -484,21 +498,24 @@ private fun logIndex(expenses: List<Expense>, id: String): Int {
 }
 
 @Composable
-private fun DayHeader(day: LocalDate, today: LocalDate) {
+private fun DayHeader(day: LocalDate, today: LocalDate, total: Long) {
     val label = when (day) {
         today -> "Today"
         today.minusDays(1) -> "Yesterday"
         else -> (if (day.year == today.year) dayHeaderFormat else dayHeaderYearFormat).format(day)
     }
-    Text(
-        label,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
+    Row(
+        Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background) // opaque, as rows scroll under it
             .padding(horizontal = 16.dp, vertical = 6.dp),
-    )
+    ) {
+        val style = MaterialTheme.typography.labelLarge
+        val color = MaterialTheme.colorScheme.onSurfaceVariant
+        Text(label, Modifier.weight(1f), style = style, color = color)
+        // The day's spending, unsigned like the breakdown's "spent" totals.
+        Text(formatMoney(total), style = style, color = color)
+    }
 }
 
 /** KAST sends merchant names in capitals; shows those in title case. Other text is left as typed. */
@@ -545,7 +562,7 @@ private fun animatedCents(target: Long): Long {
 @Composable
 private fun ExpenseRow(
     expense: Expense,
-    category: String?,
+    category: Category?,
     calc: CalcStore,
     onDelete: () -> Unit,
     onEdit: () -> Unit,
@@ -582,15 +599,16 @@ private fun ExpenseRow(
                 .clickable(onClick = onEdit),
             // Square, so the swipe background doesn't show at the corners.
             shapes = ListItemDefaults.shapes(shape = RectangleShape),
-            leadingContent = { InitialBadge(name) },
+            // The category's badge when it has one, so rows match the breakdown; else the merchant's initial.
+            leadingContent = { if (category != null) InitialBadge(category.name, category.shownIcon) else InitialBadge(name) },
             supportingContent = {
                 val time = timeFormat.format(Instant.ofEpochMilli(expense.time).atZone(ZoneId.systemDefault()))
-                Text(if (category == null) time else "$time · $category", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (category == null) time else "$time · ${category.name}", maxLines = 1, overflow = TextOverflow.Ellipsis)
             },
             trailingContent = {
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("-" + formatMoney(expense.cents), style = MaterialTheme.typography.titleMedium)
-                    LocalAmount(calc.localAmount(expense)?.let { "-$it" })
+                    Text("\u2212" + formatMoney(expense.cents), style = MaterialTheme.typography.titleMedium)
+                    LocalAmount(calc.localAmount(expense)?.let { "\u2212$it" })
                 }
             },
         ) {
@@ -626,7 +644,7 @@ private fun WeekSummary(number: Int, week: BudgetWeek, today: LocalDate, calc: C
     val colors = MaterialTheme.colorScheme
     val label = "Week $number · ${dayFormat.format(week.start)}-${week.end.dayOfMonth}"
     if (week.start > today) {
-        BreakdownLine(label, formatMoney(week.allotment), calc.localAmount(week.allotment, spendable = true))
+        BreakdownLine(label, formatMoney(week.allotment), calc.localAmount(week.allotment, spendable = true), tile = true)
         return
     }
     val current = today <= week.end
@@ -634,7 +652,8 @@ private fun WeekSummary(number: Int, week: BudgetWeek, today: LocalDate, calc: C
     Column(
         Modifier
             .fillMaxWidth()
-            .background(if (current) colors.secondaryContainer else Color.Transparent, MaterialTheme.shapes.medium)
+            // Highlighted for this week, else the neutral tile categories use, so weeks don't run together.
+            .background(if (current) colors.secondaryContainer else colors.surfaceContainerLow, MaterialTheme.shapes.medium)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -702,7 +721,9 @@ private fun CategorySummary(spend: CategorySpend, calc: CalcStore) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            // A tile like the current week's, in a neutral tone, so neighboring categories don't run together.
+            .background(colors.surfaceContainerLow, MaterialTheme.shapes.medium)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -748,14 +769,18 @@ private fun CategorySummary(spend: CategorySpend, calc: CalcStore) {
     }
 }
 
-/** A muted breakdown entry with nothing to track progress against: a label and an amount with its local amount. */
+/**
+ * A muted breakdown entry with nothing to track progress against: a label and an amount with its local amount. [tile]
+ * sets it on the neutral tile, for upcoming weeks among the other weeks' tiles.
+ */
 @Composable
-private fun BreakdownLine(label: String, amount: String, local: String?, error: Boolean = false) {
+private fun BreakdownLine(label: String, amount: String, local: String?, error: Boolean = false, tile: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .then(if (tile) Modifier.background(colors.surfaceContainerLow, MaterialTheme.shapes.medium) else Modifier)
+            .padding(horizontal = 12.dp, vertical = if (tile) 10.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
@@ -1032,6 +1057,7 @@ private fun CategoriesDialog(store: BudgetStore, onDismiss: () -> Unit, onSave: 
     if (pickingIndex >= 0) {
         IconPickerDialog(
             current = CategoryIcon.entries.find { it.name == drafts[pickingIndex].icon },
+            detected = CategoryIcon.detect(drafts[pickingIndex].name),
             onDismiss = { pickingIconFor = null },
             onPick = { icon ->
                 drafts[pickingIndex] = drafts[pickingIndex].copy(icon = icon?.name.orEmpty())
@@ -1041,28 +1067,42 @@ private fun CategoriesDialog(store: BudgetStore, onDismiss: () -> Unit, onSave: 
     }
 }
 
-/** Picks a category's icon; [current] is its override, and null (Automatic) goes back to detecting it from the name. */
+/**
+ * Picks a category's icon; [current] is its override, and null (Automatic) goes back to detecting it from the name.
+ * While on Automatic, the [detected] icon is outlined, so it shows as current without looking picked.
+ */
 @Composable
-private fun IconPickerDialog(current: CategoryIcon?, onDismiss: () -> Unit, onPick: (CategoryIcon?) -> Unit) {
+private fun IconPickerDialog(current: CategoryIcon?, detected: CategoryIcon?, onDismiss: () -> Unit, onPick: (CategoryIcon?) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val outlined = if (current == null) detected else null
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Category Icon") },
         text = {
-            FlowRow(Modifier.verticalScroll(rememberScrollState())) {
-                CategoryIcon.entries.forEach { icon ->
-                    val selected = icon == current
-                    IconButton(
-                        onClick = { onPick(icon) },
-                        modifier = Modifier.background(
-                            if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                            CircleShape,
-                        ),
-                    ) {
-                        Icon(
-                            painterResource(icon.drawable),
-                            contentDescription = icon.name,
-                            tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else LocalContentColor.current,
-                        )
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (outlined != null) {
+                    Text("Outlined: picked automatically from the name.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                CategoryIcon.sections.forEach { (title, icons) ->
+                    Text(title, Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                    FlowRow {
+                        icons.forEach { icon ->
+                            val selected = icon == current
+                            IconButton(
+                                onClick = { onPick(icon) },
+                                modifier = when {
+                                    selected -> Modifier.background(colors.secondaryContainer, CircleShape)
+                                    icon == outlined -> Modifier.border(1.dp, colors.outline, CircleShape)
+                                    else -> Modifier
+                                },
+                            ) {
+                                Icon(
+                                    painterResource(icon.drawable),
+                                    contentDescription = icon.label,
+                                    tint = if (selected) colors.onSecondaryContainer else LocalContentColor.current,
+                                )
+                            }
+                        }
                     }
                 }
             }

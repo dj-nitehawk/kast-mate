@@ -147,26 +147,40 @@ fun CalcScreen(store: CalcStore, mode: CalcMode, title: String, modifier: Modifi
 @Composable
 private fun CurrencyPicker(currency: Currency, onSelect: (Currency) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+    // Typed while the list is open, filtering it by code or name.
+    var query by remember { mutableStateOf("") }
+    val focusManager = LocalFocusManager.current
+    val matches = query.trim().let { q -> Currency.entries.filter { it.name.contains(q, ignoreCase = true) || it.title.contains(q, ignoreCase = true) } }
+
+    fun close(pick: Currency? = null) {
+        expanded = false
+        query = ""
+        focusManager.clearFocus()
+        if (pick != null && pick != currency) onSelect(pick)
+    }
+
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (it) expanded = true else close() }) {
         OutlinedTextField(
-            value = "${currency.name} (${currency.title})",
-            onValueChange = {},
-            readOnly = true,
+            value = if (expanded) query else "${currency.name} (${currency.title})",
+            onValueChange = {
+                query = it
+                expanded = true
+            },
             singleLine = true,
             label = { Text("Spending in") },
+            placeholder = { Text("Search code or name") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { close(matches.firstOrNull()) }),
             modifier = Modifier
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)
                 .fillMaxWidth(),
         )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            Currency.entries.forEach {
+        ExposedDropdownMenu(expanded = expanded && matches.isNotEmpty(), onDismissRequest = { close() }) {
+            matches.forEach {
                 DropdownMenuItem(
                     text = { Text("${it.name} (${it.title})") },
-                    onClick = {
-                        expanded = false
-                        if (it != currency) onSelect(it)
-                    },
+                    onClick = { close(it) },
                 )
             }
         }

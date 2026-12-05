@@ -12,7 +12,7 @@ class FormattingTest {
         assertEquals("$0.00", formatMoney(0))
         assertEquals("$0.05", formatMoney(5))
         assertEquals("$1,234.56", formatMoney(123_456))
-        assertEquals("-$5.00", formatMoney(-500))
+        assertEquals("−$5.00", formatMoney(-500))
         assertEquals("$1,234,567,890.12", formatMoney(123_456_789_012))
     }
 
@@ -53,7 +53,7 @@ class FormattingTest {
     fun usdRoundsToCents() {
         assertEquals("$3.00", usd(3.0))
         assertEquals("$1,234.57", usd(1_234.567))
-        assertEquals("-$2.50", usd(-2.5))
+        assertEquals("−$2.50", usd(-2.5))
     }
 
     @Test

@@ -169,6 +169,19 @@ class CalcScreenTest : ComposeTest() {
     }
 
     @Test
+    fun typingFiltersTheCurrenciesAndDonePicksTheFirst() {
+        show()
+        compose.onNodeWithText("Spending in").performClick()
+        compose.onNodeWithText("Spending in").performTextReplacement("baht")
+        compose.onNodeWithText("THB (Thai baht)").assertIsDisplayed()
+        compose.onNodeWithText("VND (Vietnamese dong)").assertDoesNotExist()
+
+        compose.onNodeWithText("Spending in").performImeAction()
+        assertEquals(Currency.THB, calc.currency)
+        compose.onNodeWithText("THB (Thai baht)").assertIsDisplayed()
+    }
+
+    @Test
     fun atmFeeSettings() {
         show(CalcMode.Atm)
         menu("Fee Settings")

@@ -11,6 +11,8 @@ tags: [conventions]
   composable. A new tab is a new `Tab` enum entry plus a `when` branch in `MainActivity`.
 - Budget money is `Long` cents. Parse with `parseMoney` and format with `formatMoney` (`BudgetStore.kt`); calculator
   values are `Double` formatted via the `Currency` enum and `decimalFormat` helpers (`CalcStore.kt`).
+- Displayed negatives use a true minus sign (U+2212 `−`), not a hyphen: `formatMoney`, `Currency.format` and expense
+  rows. UI tests must assert `"−$5.00"`; a hyphen never matches.
 - Number formats use `Locale.US` symbols so input and display do not depend on the phone locale.
 - Expenses stay sorted newest first (`BudgetStore.insert` places by `time`); keep that when adding entries.
 - Network I/O runs in `withContext(Dispatchers.IO)` with plain `HttpURLConnection`; failures return null and the UI

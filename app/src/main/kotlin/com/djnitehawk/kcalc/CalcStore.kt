@@ -105,8 +105,8 @@ enum class Currency(
     ),
     ZAR("South African rand", 2, 2, 8.0, 40.0, "17.5", 5_000, listOf(500, 1_000, 2_000, 5_000, 10_000));
 
-    /** Formats a local amount, e.g. "LKR 100,000.00", or "-LKR 500.00" when negative (as [formatMoney] does). */
-    fun format(amount: Double) = (if (amount < 0) "-" else "") + "$name " + decimalFormat(decimals, decimals).format(abs(amount))
+    /** Formats a local amount, e.g. "LKR 100,000.00", or "−LKR 500.00" when negative (as [formatMoney] does). */
+    fun format(amount: Double) = (if (amount < 0) "\u2212" else "") + "$name " + decimalFormat(decimals, decimals).format(abs(amount))
 
     /** Formats a rate with the precision Visa returned (up to 6 decimals). */
     fun formatRate(rate: Double) = decimalFormat(decimals, 6).format(rate)

@@ -127,8 +127,29 @@ enum class CategoryIcon(val drawable: Int, words: String) {
         /** Tries singular forms too, so plurals match. */
         private fun match(word: String) =
             entries.firstOrNull { word in it.words || word.removeSuffix("s") in it.words || word.removeSuffix("es") in it.words }
+
+        // First entry of each section above, with its title; keep in step when adding a section.
+        private val sectionStarts = listOf(
+            Food to "Food and drink",
+            Hotel to "Stay",
+            Flight to "Getting around",
+            Sightseeing to "Sights and activities",
+            Shopping to "Shopping",
+            Health to "Health and family",
+            Phone to "Services",
+            Fees to "Money",
+        )
+
+        /** The picker's sections: each title with its icons, in entry order. */
+        val sections: List<Pair<String, List<CategoryIcon>>>
+            get() = sectionStarts.mapIndexed { i, (start, title) ->
+                title to entries.subList(start.ordinal, sectionStarts.getOrNull(i + 1)?.first?.ordinal ?: entries.size)
+            }
     }
 }
+
+/** The entry name spaced into words ("FastFood" is "Fast Food"), for screen readers. */
+val CategoryIcon.label: String get() = name.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ")
 
 /** The user's pick, else the icon the name suggests, else null (shown as a letter badge). */
 val Category.shownIcon get() = CategoryIcon.entries.find { it.name == icon } ?: CategoryIcon.detect(name)

@@ -343,7 +343,7 @@ class CalcStoreTest : AppTest() {
         s.useManualRate("300")
         assertEquals("LKR 30,000.00", s.localAmount(10_200, spendable = true))
         assertEquals("LKR 30,000.00", s.localAmount(10_000, spendable = false))
-        assertEquals("-LKR 30,000.00", s.localAmount(-10_000, spendable = true))
+        assertEquals("−LKR 30,000.00", s.localAmount(-10_000, spendable = true))
     }
 
     @Test

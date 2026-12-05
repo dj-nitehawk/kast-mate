@@ -53,6 +53,7 @@ class BudgetScreenTest : ComposeTest() {
         compose.onNodeWithText("Remaining", substring = true).assertIsDisplayed()
         compose.onNodeWithText("$0.00", substring = true).assertIsDisplayed()
         compose.onNodeWithText("No expenses yet").assertIsDisplayed()
+        compose.onNodeWithText("Tap + to add one", substring = true).assertIsDisplayed()
         compose.onNodeWithText("spent this month", substring = true).assertDoesNotExist()
     }
 
@@ -87,8 +88,8 @@ class BudgetScreenTest : ComposeTest() {
         compose.onNodeWithText("Add Expense").assertDoesNotExist()
         compose.onNodeWithText("Lunch").assertIsDisplayed()
         compose.onNodeWithText("Today").assertIsDisplayed()
-        compose.onAllNodesWithText("-$12.50", substring = true).assertCountEquals(2) // balance and row
-        compose.onAllNodesWithText("-LKR 3,750.00", substring = true).assertCountEquals(2) // a deficit takes no fee off
+        compose.onAllNodesWithText("−$12.50", substring = true).assertCountEquals(2) // balance and row
+        compose.onAllNodesWithText("−LKR 3,750.00", substring = true).assertCountEquals(2) // a deficit takes no fee off
     }
 
     @Test
@@ -185,6 +186,19 @@ class BudgetScreenTest : ComposeTest() {
     }
 
     @Test
+    fun dayHeadersShowTheDaysTotal() {
+        val today = LocalDate.now()
+        budget.addExpense(100, "Coffee", null, time = millis(today, LocalTime.of(0, 1)))
+        budget.addExpense(250, "Lunch", null, time = millis(today, LocalTime.of(0, 2)))
+        budget.addExpense(400, "Dinner", null, time = millis(today.minusDays(1)))
+        show()
+
+        // Exact matches, so the rows' "−$..." amounts don't count.
+        compose.onNodeWithText("$3.50").assertIsDisplayed()
+        compose.onNodeWithText("$4.00").assertIsDisplayed()
+    }
+
+    @Test
     fun editBalanceFromTheMenuOrALongPress() {
         show()
         menu("Edit Budget")
@@ -228,7 +242,7 @@ class BudgetScreenTest : ComposeTest() {
         compose.onNodeWithText("Add Category").performClick()
         compose.onAllNodes(hasSetTextAction())[1].performTextReplacement("Food")
         compose.onAllNodes(hasSetTextAction())[2].performTextReplacement("100")
-        compose.onNodeWithText("-$20.00 unallocated: lower a category or raise the balance").assertExists()
+        compose.onNodeWithText("−$20.00 unallocated: lower a category or raise the balance").assertExists()
         compose.onNodeWithText("Save").assertIsNotEnabled()
 
         compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("500")

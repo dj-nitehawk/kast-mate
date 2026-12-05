@@ -52,7 +52,7 @@ All code is in one package, `app/src/main/kotlin/com/djnitehawk/kcalc/`:
 | `CalcScreen.kt` / `CalcStore.kt` | ATM and Card UI / currencies, fees, cost math, Visa rate fetch |
 | `CategoryIcon.kt` | Category icons and name-keyword detection |
 | `KastImport.kt` | `KastListener`, `ExpensePromptReceiver`, `handleExpensePrompt` |
-| `Theme.kt` | Fixed teal dark color scheme (`darkColors`), tabular-digit `typography`, and the shared overflow menu composables; light mode still uses dynamic (wallpaper) color |
+| `Theme.kt` | Fixed teal color schemes (`darkColors` / `lightColors`, same Material tonal palettes; keep them in step), tabular-digit `typography`, and the shared overflow menu composables |
 
 Resources: `app/src/main/res/` (drawables, adaptive launcher icon in `mipmap-anydpi/`, window theme in
 `values/themes.xml`). Manifest components and permissions: `app/src/main/AndroidManifest.xml`.

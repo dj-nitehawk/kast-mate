@@ -284,8 +284,9 @@ private val moneyFormat = DecimalFormat("#,##0.00", DecimalFormatSymbols(Locale.
 // Capped well below Long cents, which would otherwise wrap silently.
 private val moneyInput = Regex("""\d{0,9}(\.\d{0,2})?""")
 
+/** Formats [cents] as "$1,234.50"; negatives get a true minus sign (U+2212), which lines up with tabular digits. */
 fun formatMoney(cents: Long): String =
-    (if (cents < 0) "-$" else "$") + moneyFormat.format(BigDecimal.valueOf(abs(cents), 2))
+    (if (cents < 0) "\u2212$" else "$") + moneyFormat.format(BigDecimal.valueOf(abs(cents), 2))
 
 /** True if [text] is a valid partial amount entry (up to 9 whole digits, optional dot, up to 2 decimals). */
 fun isMoneyInput(text: String) = moneyInput.matches(text)

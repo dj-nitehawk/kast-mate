@@ -85,7 +85,7 @@ class TravelBudgetTest : ComposeTest() {
         show()
         compose.onNodeWithContentDescription("Show categories").performClick()
         compose.onNodeWithText("Over by $50.00", substring = true).assertExists()
-        compose.onNodeWithText("-$50.00", substring = true).assertExists()
+        compose.onNodeWithText("−$50.00", substring = true).assertExists()
     }
 
     @Test
@@ -104,7 +104,7 @@ class TravelBudgetTest : ComposeTest() {
         compose.onNodeWithText("Add Category").performClick()
         field(1).performTextReplacement("Food")
         field(2).performTextReplacement("100")
-        compose.onNodeWithText("-$100.00 unallocated: lower a category or raise the total", substring = true).assertExists()
+        compose.onNodeWithText("−$100.00 unallocated: lower a category or raise the total", substring = true).assertExists()
         compose.onNodeWithText("Save").assertIsNotEnabled()
 
         field(0).performTextReplacement("50x") // rejected
@@ -184,11 +184,11 @@ class TravelBudgetTest : ComposeTest() {
         budget.addExpense(15_000, "Feast", null, category = "food")
         show()
         editBudget()
-        compose.onNodeWithText("-$50.00 unallocated", substring = true).assertExists()
+        compose.onNodeWithText("−$50.00 unallocated", substring = true).assertExists()
         compose.onNodeWithText("Save").assertIsEnabled()
 
         field(2).performTextReplacement("200")
-        compose.onNodeWithText("-$100.00 unallocated: lower a category or raise the total", substring = true).assertExists()
+        compose.onNodeWithText("−$100.00 unallocated: lower a category or raise the total", substring = true).assertExists()
         compose.onNodeWithText("Save").assertIsNotEnabled()
     }
 

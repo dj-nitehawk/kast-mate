@@ -33,7 +33,7 @@ class CurrencyTest {
     @Test
     fun formatShowsCodeGroupingAndCurrencyDecimals() {
         assertEquals("LKR 100,000.00", Currency.LKR.format(100_000.0))
-        assertEquals("-LKR 500.00", Currency.LKR.format(-500.0))
+        assertEquals("−LKR 500.00", Currency.LKR.format(-500.0))
         assertEquals("JPY 1,235", Currency.JPY.format(1_234.6))
     }
 

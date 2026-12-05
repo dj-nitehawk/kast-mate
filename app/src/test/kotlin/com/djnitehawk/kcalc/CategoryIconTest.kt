@@ -2,6 +2,7 @@ package com.djnitehawk.kcalc
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CategoryIconTest {
@@ -22,6 +23,12 @@ class CategoryIconTest {
             ),
             CategoryIcon.entries.map { it.name },
         )
+    }
+
+    @Test
+    fun pickerSectionsHoldEveryIconOnceInOrder() {
+        assertEquals(CategoryIcon.entries, CategoryIcon.sections.flatMap { it.second })
+        CategoryIcon.sections.forEach { (title, icons) -> assertTrue(title, icons.isNotEmpty()) }
     }
 
     @Test
