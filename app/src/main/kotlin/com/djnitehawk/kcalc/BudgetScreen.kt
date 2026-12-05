@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -35,6 +36,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -96,6 +100,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -140,7 +146,6 @@ fun BudgetScreen(
     onAddingDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var editingBalance by rememberSaveable { mutableStateOf(false) }
     var showingBreakdown by rememberSaveable { mutableStateOf(false) }
     var confirmingClear by rememberSaveable { mutableStateOf(false) }
     var editingCategories by rememberSaveable { mutableStateOf(false) }
@@ -174,7 +179,7 @@ fun BudgetScreen(
     // Brings an expense added from outside this screen (a KAST prompt) into view.
     LaunchedEffect(scrollToId) {
         if (scrollToId == null) return@LaunchedEffect
-        if (store.travel && store.categories.isNotEmpty()) pendingPick = scrollToId
+        if (store.categories.isNotEmpty()) pendingPick = scrollToId
         val index = logIndex(store.expenses, scrollToId)
         // One item up, so the row isn't hidden under its sticky day header.
         if (index >= 0) listState.animateScrollToItem(index - 1)
@@ -182,7 +187,7 @@ fun BudgetScreen(
     }
 
     val editing = store.expenses.find { it.id == editingId }
-    val dialogOpen = editingBalance || editingCategories || confirmingClear || addingExpense || editing != null
+    val dialogOpen = editingCategories || confirmingClear || addingExpense || editing != null
     LaunchedEffect(pendingPick, dialogOpen) {
         if (pendingPick == null || dialogOpen) return@LaunchedEffect
         editingId = pendingPick
@@ -239,7 +244,7 @@ fun BudgetScreen(
                             R.drawable.ic_tune,
                             onClick = {
                                 menuOpen = false
-                                if (store.travel) editingCategories = true else editingBalance = true
+                                editingCategories = true
                             },
                         )
                         OverflowMenuItem(
@@ -282,13 +287,16 @@ fun BudgetScreen(
             ) {
                 val today = LocalDate.now()
                 val weeks = if (store.travel) null else store.weeklyBreakdown(today)
-                val categories = if (store.travel && store.categories.isNotEmpty()) store.categoryBreakdown() else null
+                val categories = if (store.categories.isNotEmpty()) store.categoryBreakdown(today = today) else null
+                // Home with categories swipes between the weekly and category breakdowns. Outside AnimatedVisibility,
+                // so collapsing the card keeps the page.
+                val pager = rememberPagerState { if (weeks != null && categories != null) 2 else 1 }
                 Column(
                     Modifier
                         .fillMaxWidth()
                         .combinedClickable(
-                            // Travel edits the trip total with its categories, so the total can't drop below what they claim.
-                            onLongClick = { if (store.travel) editingCategories = true else editingBalance = true },
+                            // Edits the balance with the categories, so it can't drop below what they claim.
+                            onLongClick = { editingCategories = true },
                             onClick = { showingBreakdown = !showingBreakdown },
                         )
                         .padding(top = 16.dp, bottom = if (weeks == null && categories == null) 16.dp else 4.dp),
@@ -313,16 +321,26 @@ fun BudgetScreen(
                     }
                     if (weeks != null || categories != null) {
                         AnimatedVisibility(showingBreakdown) {
-                            Column(
-                                Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                weeks?.forEachIndexed { index, week -> WeekSummary(index + 1, week, today, calc) }
-                                categories?.let { CategoryBreakdownList(it, calc) }
+                            Column(Modifier.padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                // Sized to the page in view, so a short page doesn't leave a gap.
+                                HorizontalPager(pager, Modifier.animateContentSize(), verticalAlignment = Alignment.Top) { page ->
+                                    Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (page == 0 && weeks != null) {
+                                            weeks.forEachIndexed { index, week -> WeekSummary(index + 1, week, today, calc) }
+                                        } else {
+                                            categories?.let { CategoryBreakdownList(it, calc) }
+                                        }
+                                    }
+                                }
+                                if (pager.pageCount > 1) PageDots(pager, Modifier.padding(top = 12.dp))
                             }
                         }
                         val chevronTurn by animateFloatAsState(if (showingBreakdown) 180f else 0f)
-                        val what = if (weeks != null) "weekly breakdown" else "categories"
+                        val what = when {
+                            categories == null -> "weekly breakdown"
+                            weeks == null -> "categories"
+                            else -> "breakdown"
+                        }
                         Icon(
                             painterResource(R.drawable.ic_expand_more),
                             contentDescription = if (showingBreakdown) "Hide $what" else "Show $what",
@@ -341,21 +359,10 @@ fun BudgetScreen(
         }
     }
 
-    if (editingBalance) {
-        EditBalanceDialog(
-            current = store.balance,
-            onDismiss = { editingBalance = false },
-            onSave = {
-                store.updateBalance(it)
-                editingBalance = false
-            },
-        )
-    }
-
     if (addingExpense) {
         ExpenseDialog(
             expense = null,
-            categories = if (store.travel) store.categories else emptyList(),
+            categories = store.categories,
             onDismiss = onAddingDone,
             onSave = { cents, description, category ->
                 store.addExpense(cents, description, calc.expenseRate, category = category)
@@ -371,7 +378,7 @@ fun BudgetScreen(
         key(expense.id) {
             ExpenseDialog(
                 expense,
-                categories = if (store.travel) store.categories else emptyList(),
+                categories = store.categories,
                 onDismiss = { editingId = null },
                 onSave = { cents, description, category ->
                     store.updateExpense(expense, cents, description, category)
@@ -664,7 +671,7 @@ private fun WeekSummary(number: Int, week: BudgetWeek, today: LocalDate, calc: C
 }
 
 
-/** The travel balance card's breakdown: each category, then spending in none, then the unallocated pool. */
+/** The balance card's category breakdown: each category, then spending in none, then the unallocated pool. */
 @Composable
 private fun CategoryBreakdownList(breakdown: CategoryBreakdown, calc: CalcStore) {
     breakdown.categories.forEach { CategorySummary(it, calc) }
@@ -684,7 +691,7 @@ private fun CategoryBreakdownList(breakdown: CategoryBreakdown, calc: CalcStore)
 }
 
 /**
- * A travel category: progress, then what's left of its allocation or how far over it is. One with nothing allocated is
+ * A category: progress, then what's left of its allocation or how far over it is. One with nothing allocated is
  * only tracked, so it shows what was spent, like Uncategorized, rather than overspending.
  */
 @Composable
@@ -759,40 +766,20 @@ private fun BreakdownLine(label: String, amount: String, local: String?, error: 
     }
 }
 
+/** Which of the balance card's breakdown pages is in view. */
 @Composable
-private fun EditBalanceDialog(current: Long, onDismiss: () -> Unit, onSave: (Long) -> Unit) {
-    val initial = if (current >= 0) BigDecimal.valueOf(current, 2).toPlainString() else ""
-    var text by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length)))
+private fun PageDots(pager: PagerState, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier.semantics { contentDescription = "Page ${pager.currentPage + 1} of ${pager.pageCount}" },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        repeat(pager.pageCount) {
+            val color = if (it == pager.currentPage) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.38f)
+            Box(Modifier.size(6.dp).background(color, CircleShape))
+        }
     }
-    val focusRequester = remember { FocusRequester() }
-    val cents = parseMoney(text.text)
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Remaining Balance") },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { if (isMoneyInput(it.text)) text = it },
-                prefix = { Text("$") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { cents?.let(onSave) }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester),
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { cents?.let(onSave) }, enabled = cents != null) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
 }
-
 
 /** A row of [CategoriesDialog]; [amount] is the allocation as typed and [icon] the override, empty meaning none. */
 private data class CategoryDraft(val id: String, val name: String, val amount: String, val icon: String)
@@ -803,14 +790,20 @@ private val categoryDraftsSaver = listSaver<SnapshotStateList<CategoryDraft>, St
 )
 
 /**
- * Edits the trip total and the travel categories (names, allocations, adding and deleting) in one go, so leftovers
- * can be moved between categories through the unallocated pool. Saving is blocked while categories would claim more
- * than is left.
+ * Edits the active ledger's total (travel's trip total, home's remaining balance) and its categories (names,
+ * allocations, adding and deleting) in one go, so leftovers can be moved between categories through the unallocated
+ * pool. Saving is blocked while categories would claim more than is left.
  */
 @Composable
 private fun CategoriesDialog(store: BudgetStore, onDismiss: () -> Unit, onSave: (categories: List<Category>, totalChange: Long) -> Unit) {
-    val total = store.balance + store.expenses.sumOf { it.cents }
-    var totalText by rememberSaveable { mutableStateOf(if (total >= 0) BigDecimal.valueOf(total, 2).toPlainString() else "") }
+    val home = !store.travel
+    val total = if (home) store.balance else store.balance + store.expenses.sumOf { it.cents }
+    // Home's balance is focused and selected, since retyping it is the usual edit there.
+    var totalText by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        val text = if (total >= 0) BigDecimal.valueOf(total, 2).toPlainString() else ""
+        mutableStateOf(TextFieldValue(text, TextRange(if (home) 0 else text.length, text.length)))
+    }
+    val totalFocus = remember { FocusRequester() }
     val drafts = rememberSaveable(saver = categoryDraftsSaver) {
         store.categories.map {
             CategoryDraft(it.id, it.name, if (it.allocated == 0L) "" else BigDecimal.valueOf(it.allocated, 2).toPlainString(), it.icon.orEmpty())
@@ -845,7 +838,7 @@ private fun CategoriesDialog(store: BudgetStore, onDismiss: () -> Unit, onSave: 
         }
     }
 
-    val newTotal = parseMoney(totalText)
+    val newTotal = parseMoney(totalText.text)
     val categories = drafts.map { Category(it.id, it.name.trim(), parseMoney(it.amount) ?: 0, it.icon.ifEmpty { null }) }
     val breakdown = store.categoryBreakdown(categories, store.balance + (newTotal ?: total) - total)
     val pool = breakdown.unallocated
@@ -879,17 +872,21 @@ private fun CategoriesDialog(store: BudgetStore, onDismiss: () -> Unit, onSave: 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = totalText,
-                    onValueChange = { if (isMoneyInput(it)) totalText = it },
-                    label = { Text("Trip total") },
+                    onValueChange = { if (isMoneyInput(it.text)) totalText = it },
+                    label = { Text(if (home) "Remaining balance" else "Trip total") },
                     prefix = { Text("$") },
                     supportingText = {
-                        Text("${formatMoney(pool)} unallocated" + if (overallocated) ": lower a category or raise the total" else "")
+                        Text("${formatMoney(pool)} unallocated" + if (overallocated) ": lower a category or raise the ${if (home) "balance" else "total"}" else "")
                     },
                     isError = overallocated,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(totalFocus),
                 )
+                // Inside the dialog's content: requested from outside it, the focus doesn't take in this dialog.
+                LaunchedEffect(Unit) { if (home) totalFocus.requestFocus() }
                 // Only the categories scroll, so the total and the pool stay in view.
                 Column(
                     Modifier

@@ -18,7 +18,8 @@ The user-visible name is **KASTmate** (launcher label, README, release APK name)
 
 ## Capabilities
 - **Budget tab**: balance, expense log, and a weekly breakdown (`BudgetStore.weeklyBreakdown`). The month's budget is
-  derived (remaining balance + this month's expenses), not stored. Amounts also show muted in the calculator's selected
+  derived (remaining balance + this month's expenses), not stored. With home categories, the expanded balance card
+  swipes (`HorizontalPager`, page dots) between the weekly and category breakdowns. Amounts also show muted in the calculator's selected
   currency via `CalcStore.localAmount`: spent amounts at the plain rate (the card charge already includes fees),
   unspent ones (remaining, budgets, left) with the currency fee taken off to show local spending power. Expense rows
   use the rate recorded with the expense when it matches the selected currency, and weekly spent totals add up those
@@ -27,12 +28,14 @@ The user-visible name is **KASTmate** (launcher label, README, release APK name)
   `BudgetStore.switchMode` swaps the active ledger into `balance` / `expenses`, so all budget code, including KAST
   import, acts on the active mode. Travel shows a whole-trip total instead of the monthly/weekly breakdown. Each mode
   remembers the calculator currency it was left with and restores it on switch.
-- **Travel categories** (travel ⋮ > "Edit Budget"): user-made categories with allocations (reordered by dragging), edited together with the
-  trip total in one dialog. Spent/left are derived from expenses (`BudgetStore.categoryBreakdown`); the unallocated
-  pool is `balance - sum of unspent allocations`, so overspending comes out of the pool. The dialog blocks saves that
-  push the pool negative (or deeper, when overspending already did). Categories survive Clear All with allocations
-  zeroed. In travel mode a KAST Add opens a "Select Category" expense dialog (no keyboard), deferred until any open
-  dialog closes so dialogs never stack. Each category's icon is detected from its name by a keyword table
+- **Categories** (⋮ > "Edit Budget" or long-press the balance card): each mode has its own list of user-made categories
+  with allocations (reordered by dragging), edited in one dialog together with travel's trip total or home's remaining
+  balance. Spent/left are derived from expenses (`BudgetStore.categoryBreakdown`): travel counts the whole trip, home
+  only the current month, so home allocations are monthly and start over each month. The unallocated pool is
+  `balance - sum of unspent allocations`, so overspending comes out of the pool. The dialog blocks saves that push the
+  pool negative (or deeper, when overspending already did). Clear All keeps categories; travel zeroes their allocations
+  (new trip), home keeps them (owner choice). When the active mode has categories, a KAST Add opens a "Select Category"
+  expense dialog (no keyboard), deferred until any open dialog closes so dialogs never stack. Each category's icon is detected from its name by a keyword table
   (`CategoryIcon.kt`; no match shows a letter badge) unless the user picked one in the dialog.
 - **ATM / Card tabs**: estimate a KAST card ATM withdrawal or purchase cost in USD. Both tabs share one `CalcStore`
   (currency, amount, bank fee, exchange rate, fee settings).
@@ -47,7 +50,7 @@ All code is in one package, `app/src/main/kotlin/com/djnitehawk/kcalc/`:
 | `MainActivity.kt` | App shell: theme, bottom `NavigationBar` over the `Tab` enum, handles Add intents from KAST prompts |
 | `BudgetScreen.kt` / `BudgetStore.kt` | Budget UI / state, persistence, money parsing and formatting |
 | `CalcScreen.kt` / `CalcStore.kt` | ATM and Card UI / currencies, fees, cost math, Visa rate fetch |
-| `CategoryIcon.kt` | Travel category icons and name-keyword detection |
+| `CategoryIcon.kt` | Category icons and name-keyword detection |
 | `KastImport.kt` | `KastListener`, `ExpensePromptReceiver`, `handleExpensePrompt` |
 | `Theme.kt` | Fixed teal dark color scheme (`darkColors`), tabular-digit `typography`, and the shared overflow menu composables; light mode still uses dynamic (wallpaper) color |
 
@@ -71,7 +74,7 @@ existing user data on the phone (no migration layer).
 
 | Prefs file | Owner | Contents |
 | --- | --- | --- |
-| `budget` | `BudgetStore` | `balance` (Long cents), `expenses` (JSON array: `id`, `cents`, `description`, `time`, optional `currency` + `rate` captured from the calculator's cached rate at add time) for home; `travelBalance` / `travelExpenses` (same shapes, plus optional `category` id) for travel; `travelCategories` (JSON array in the user-set display order: `id`, `name`, `allocated`, optional `icon` = a `CategoryIcon` entry name, so don't rename entries); `travel` (Boolean, active mode); `homeCurrency` / `travelCurrency` (`Currency` name each mode last used) |
+| `budget` | `BudgetStore` | `balance` (Long cents), `expenses` (JSON array: `id`, `cents`, `description`, `time`, optional `currency` + `rate` captured from the calculator's cached rate at add time, optional `category` id) and `homeCategories` for home; `travelBalance` / `travelExpenses` / `travelCategories` (same shapes) for travel. Categories: JSON array in the user-set display order (`id`, `name`, `allocated`, optional `icon` = a `CategoryIcon` entry name, so don't rename entries); `travel` (Boolean, active mode); `homeCurrency` / `travelCurrency` (`Currency` name each mode last used) |
 | `calc` | `CalcStore` | `currency`, `amount`, `bankFee`, `fees` (JSON), `rate.<CURRENCY>` (JSON: `value`, `visaDay`, `time`) |
 | `kast_prompts` | `KastImport.kt` | Pending prompt ids awaiting Add / Ignore |
 | `kast_listener` | `KastListener` | `lastPostTime` (Long ms) of the newest KAST notification seen |

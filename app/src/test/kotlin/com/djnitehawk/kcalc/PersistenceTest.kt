@@ -36,11 +36,28 @@ class PersistenceTest : AppTest() {
             listOf(Expense("b", 250, "With rate", 2_000, ExpenseRate("LKR", 301.5)), Expense("a", 100, "Old entry", 1_000)),
             store.expenses.toList(),
         )
-        assertEquals(listOf(Category("c1", "Transport", 10_000, "Taxi"), Category("c2", "Food", 0)), store.categories.toList())
+        assertTrue(store.categories.isEmpty()) // travel's stay travel's
 
         store.switchMode("LKR")
         assertEquals(50_000, store.balance)
         assertEquals(listOf(Expense("t", 700, "Taxi", 3_000, category = "c1")), store.expenses.toList())
+        assertEquals(listOf(Category("c1", "Transport", 10_000, "Taxi"), Category("c2", "Food", 0)), store.categories.toList())
+    }
+
+    @Test
+    fun loadsHomeCategories() {
+        prefs("budget").edit()
+            .putString("expenses", """[{"id":"a","cents":100,"description":"Lunch","time":1000,"category":"c1"}]""")
+            .putString("homeCategories", """[{"id":"c1","name":"Food","allocated":20000,"icon":"Pizza"},{"id":"c2","name":"Fun","allocated":0}]""")
+            .putString("travelCategories", """[{"id":"t1","name":"Taxi","allocated":500}]""")
+            .commit()
+
+        val store = BudgetStore.get(app)
+        assertEquals(listOf(Expense("a", 100, "Lunch", 1_000, category = "c1")), store.expenses.toList())
+        assertEquals(listOf(Category("c1", "Food", 20_000, "Pizza"), Category("c2", "Fun", 0)), store.categories.toList())
+
+        store.switchMode("LKR")
+        assertEquals(listOf(Category("t1", "Taxi", 500)), store.categories.toList())
     }
 
     @Test
@@ -97,6 +114,22 @@ class PersistenceTest : AppTest() {
         assertEquals(setOf("id", "name", "allocated"), categories.getJSONObject(1).keySet())
         assertFalse(p.contains("balance"))
         assertFalse(p.contains("expenses"))
+    }
+
+    @Test
+    fun savesHomeCategoriesUnderTheirOwnKey() {
+        val store = BudgetStore.get(app)
+        store.updateCategories(listOf(Category("c1", "Food", 5_000, "Pizza")), 0)
+        store.addExpense(300, "Lunch", null, time = 1_000, category = "c1")
+
+        val p = prefs("budget")
+        val expense = JSONArray(p.getString("expenses", null)!!).getJSONObject(0)
+        assertEquals(setOf("id", "cents", "description", "time", "category"), expense.keySet())
+        assertEquals("c1", expense.getString("category"))
+        val categories = JSONArray(p.getString("homeCategories", null)!!)
+        assertEquals(setOf("id", "name", "allocated", "icon"), categories.getJSONObject(0).keySet())
+        assertEquals(5_000, categories.getJSONObject(0).getLong("allocated"))
+        assertFalse(p.contains("travelCategories"))
     }
 
     @Test

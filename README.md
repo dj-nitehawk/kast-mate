@@ -6,8 +6,12 @@ KASTmate is a small Android companion for the KAST card. It turns a foreign pric
 your KAST account, fees included, and keeps a simple budget that can fill itself in from KAST's own notifications.
 
 <p align="center">
+  <img src="docs/screenshots/home-weeks.png" width="260" alt="Home budget with this month's weekly breakdown">
+  <img src="docs/screenshots/home-categories.png" width="260" alt="Home budget swiped to its monthly categories">
   <img src="docs/screenshots/travel-categories.png" width="260" alt="Travel budget split into categories">
+  <br>
   <img src="docs/screenshots/travel-expenses.png" width="260" alt="Travel expense log">
+  <img src="docs/screenshots/card.png" width="260" alt="Card purchase cost with the currency fee">
   <img src="docs/screenshots/atm.png" width="260" alt="ATM withdrawal cost with every fee itemized">
 </p>
 
@@ -18,7 +22,7 @@ your KAST account, fees included, and keeps a simple budget that can fill itself
 - **Real exchange rates.** Rates come from Visa's public exchange rate calculator. No signal? The last rate is reused,
   or you can type one in.
 - **A budget that keeps itself up to date.** KASTmate can watch KAST's transaction notifications and offer to log each
-  purchase with one tap.
+  purchase with one tap. Split it into monthly categories to see where your money goes.
 - **A separate budget for every trip.** Set a trip total, split it into categories and see what's left in each,
   without mixing trip spending into your everyday budget.
 - **Both currencies, everywhere.** Every amount shows in USD and in the local currency, so you always know your
@@ -30,9 +34,11 @@ The app has three tabs: **Budget**, **Card** and **ATM**.
 
 ### Budget
 
-- Long press the balance card to set your balance, then log spending with **+**.
+- Long press the balance card (or ⋮ > **Edit Budget**) to set your balance. You can also split it into monthly
+  categories like Groceries, Transport and Fun; each starts fresh on the 1st. Then log spending with **+**.
 - Tap an expense to edit it. Swipe it away to delete it, and tap **Undo** if that was a mistake.
-- Tap the balance card to see this month's spending week by week.
+- Tap the balance card to see this month's spending week by week. With categories, swipe it sideways to see spent
+  and left for each one.
 
 ### Travel budget
 
@@ -57,8 +63,8 @@ The app has three tabs: **Budget**, **Card** and **ATM**.
 ### KAST notifications
 
 Turn this on from Budget ⋮ > **KAST Notifications**: allow KASTmate to post notifications, then grant it notification
-access. Each time KAST reports a purchase, KASTmate asks "Add expense?" with Add and Ignore buttons. On a trip, Add
-asks which category it belongs to.
+access. Each time KAST reports a purchase, KASTmate asks "Add expense?" with Add and Ignore buttons. If your budget has
+categories, Add asks which one it belongs to.
 
 ## Install
 

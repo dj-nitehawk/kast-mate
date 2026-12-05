@@ -24,8 +24,8 @@ import kotlin.math.abs
 data class ExpenseRate(val currency: String, val value: Double)
 
 /**
- * [rate] is null on entries added before rates were recorded, or when no rate was cached. [category] is a travel
- * [Category] id, null when uncategorized.
+ * [rate] is null on entries added before rates were recorded, or when no rate was cached. [category] is a [Category]
+ * id of the same ledger, null when uncategorized.
  */
 data class Expense(
     val id: String,
@@ -37,7 +37,7 @@ data class Expense(
 )
 
 /**
- * A travel spending category; [allocated] is its share of the trip total. [icon] is a [CategoryIcon] name picked by
+ * A spending category; [allocated] is its share of the trip total in travel, or of each month's budget at home. [icon] is a [CategoryIcon] name picked by
  * the user, overriding the one detected from [name].
  */
 data class Category(val id: String, val name: String, val allocated: Long, val icon: String? = null)
@@ -69,6 +69,7 @@ class BudgetStore private constructor(context: Context) {
     // Home uses the original keys, so data saved before travel mode existed stays home's.
     private val balanceKey get() = if (travel) KEY_TRAVEL_BALANCE else KEY_BALANCE
     private val expensesKey get() = if (travel) KEY_TRAVEL_EXPENSES else KEY_EXPENSES
+    private val categoriesKey get() = if (travel) KEY_TRAVEL_CATEGORIES else KEY_HOME_CATEGORIES
 
     var balance by mutableLongStateOf(prefs.getLong(balanceKey, 0))
         private set
@@ -76,7 +77,7 @@ class BudgetStore private constructor(context: Context) {
     /** Newest first. */
     val expenses = mutableStateListOf<Expense>().apply { addAll(load()) }
 
-    /** Travel only. Kept from trip to trip, so Clear All just zeroes their allocations. */
+    /** The active ledger's. Clear All keeps them; travel also zeroes their allocations, as a new trip starts. */
     val categories = mutableStateListOf<Category>().apply { addAll(loadCategories()) }
 
     fun updateBalance(cents: Long) {
@@ -130,13 +131,15 @@ class BudgetStore private constructor(context: Context) {
         balance = prefs.getLong(balanceKey, 0)
         expenses.clear()
         expenses.addAll(load())
+        categories.clear()
+        categories.addAll(loadCategories())
         prefs.edit().putBoolean(KEY_TRAVEL, travel).putString(leaving, currency).apply()
         return prefs.getString(if (travel) KEY_TRAVEL_CURRENCY else KEY_HOME_CURRENCY, null)
     }
 
     /**
-     * Replaces the travel categories and moves the trip total (so the balance) by [totalChange]. Expenses in removed
-     * categories become uncategorized.
+     * Replaces the active ledger's categories and moves the balance by [totalChange]. Expenses in removed categories
+     * become uncategorized.
      */
     fun updateCategories(categories: List<Category>, totalChange: Long) {
         this.categories.clear()
@@ -162,16 +165,25 @@ class BudgetStore private constructor(context: Context) {
     /**
      * Each category's spending and the unallocated pool, for [categories] and [balance] (the saved ones by default,
      * or a draft being edited). Spending beyond a category's allocation comes out of the pool, so the pool is what's
-     * left that no category still has a claim to. Expenses whose category is gone count as uncategorized.
+     * left that no category still has a claim to. Expenses whose category is gone count as uncategorized. Travel counts
+     * the whole trip; home counts only [today]'s month, so its allocations start over each month.
      */
-    fun categoryBreakdown(categories: List<Category> = this.categories, balance: Long = this.balance): CategoryBreakdown {
-        val byCategory = expenses.groupBy { it.category }
+    fun categoryBreakdown(
+        categories: List<Category> = this.categories,
+        balance: Long = this.balance,
+        today: LocalDate = LocalDate.now(),
+    ): CategoryBreakdown {
+        val month = YearMonth.from(today)
+        val counted = if (travel) expenses else expenses.filter {
+            YearMonth.from(Instant.ofEpochMilli(it.time).atZone(ZoneId.systemDefault())) == month
+        }
+        val byCategory = counted.groupBy { it.category }
         val spends = categories.map { c ->
             val list = byCategory[c.id].orEmpty()
             CategorySpend(c, list.sumOf { it.cents }, list)
         }
         val ids = categories.mapTo(HashSet()) { it.id }
-        val uncategorized = expenses.filter { it.category !in ids }
+        val uncategorized = counted.filter { it.category !in ids }
         return CategoryBreakdown(spends, uncategorized, balance - spends.sumOf { maxOf(0, it.left) })
     }
 
@@ -212,7 +224,7 @@ class BudgetStore private constructor(context: Context) {
     }
 
     private fun loadCategories(): List<Category> {
-        val json = JSONArray(prefs.getString(KEY_TRAVEL_CATEGORIES, null) ?: return emptyList())
+        val json = JSONArray(prefs.getString(categoriesKey, null) ?: return emptyList())
         return List(json.length()) {
             val o = json.getJSONObject(it)
             Category(o.getString("id"), o.getString("name"), o.getLong("allocated"), if (o.has("icon")) o.getString("icon") else null)
@@ -226,7 +238,7 @@ class BudgetStore private constructor(context: Context) {
             it.icon?.let { icon -> o.put("icon", icon) }
             json.put(o)
         }
-        prefs.edit().putString(KEY_TRAVEL_CATEGORIES, json.toString()).apply()
+        prefs.edit().putString(categoriesKey, json.toString()).apply()
     }
 
     private fun save() {
@@ -251,6 +263,7 @@ class BudgetStore private constructor(context: Context) {
         private const val KEY_TRAVEL_BALANCE = "travelBalance"
         private const val KEY_TRAVEL_EXPENSES = "travelExpenses"
         private const val KEY_TRAVEL_CATEGORIES = "travelCategories"
+        private const val KEY_HOME_CATEGORIES = "homeCategories"
         private const val KEY_HOME_CURRENCY = "homeCurrency"
         private const val KEY_TRAVEL_CURRENCY = "travelCurrency"
         private const val WEEKS = 4

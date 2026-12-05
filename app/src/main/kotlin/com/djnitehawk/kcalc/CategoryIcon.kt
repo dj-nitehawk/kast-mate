@@ -1,7 +1,7 @@
 package com.djnitehawk.kcalc
 
 /**
- * Icons for travel categories, in picker order. Entry names are saved as [Category.icon] overrides, so don't rename
+ * Icons for categories, in picker order. Entry names are saved as [Category.icon] overrides, so don't rename
  * entries. [words] pick an icon from a category's name; keep them unambiguous, since a letter badge beats a wrong icon.
  * Two-word names are written joined ("ubereats"), and win over their words' own icons.
  */

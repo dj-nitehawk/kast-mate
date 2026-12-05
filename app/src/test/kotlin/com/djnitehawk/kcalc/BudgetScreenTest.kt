@@ -7,7 +7,13 @@ import android.provider.Settings
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -182,7 +188,8 @@ class BudgetScreenTest : ComposeTest() {
     fun editBalanceFromTheMenuOrALongPress() {
         show()
         menu("Edit Budget")
-        compose.onNodeWithText("Remaining Balance").assertIsDisplayed()
+        compose.onNodeWithText("Remaining balance").assertIsDisplayed()
+        compose.onNodeWithText("0.00").assertIsFocused()
         compose.onNodeWithText("0.00").performTextReplacement("1x") // rejected
         compose.onNodeWithText("0.00").performTextReplacement("500")
         compose.onNodeWithText("Save").performClick()
@@ -192,12 +199,12 @@ class BudgetScreenTest : ComposeTest() {
         compose.onNodeWithText("Remaining", substring = true).performTouchInput { longClick() }
         compose.onNodeWithText("500.00").performTextReplacement("250.5")
         compose.onNodeWithText("500.00").assertDoesNotExist()
-        compose.onNodeWithText("250.5").performImeAction()
+        compose.onNodeWithText("Save").performClick()
         assertEquals(25_050, budget.balance)
 
         compose.onNodeWithText("Remaining", substring = true).performTouchInput { longClick() }
         compose.onNodeWithText("Cancel").performClick()
-        compose.onNodeWithText("Remaining Balance").assertDoesNotExist()
+        compose.onNodeWithText("Remaining balance").assertDoesNotExist()
         assertEquals(25_050, budget.balance)
     }
 
@@ -209,6 +216,72 @@ class BudgetScreenTest : ComposeTest() {
         compose.onNodeWithText("Save").assertIsNotEnabled()
         compose.onNodeWithText("$").performTextReplacement("1")
         compose.onNodeWithText("Save").assertIsEnabled()
+    }
+
+    @Test
+    fun editBudgetSavesHomeCategoriesAndTheBalance() {
+        budget.updateBalance(10_000)
+        budget.addExpense(2_000, "Lunch", null)
+        show()
+        menu("Edit Budget")
+        compose.onAllNodes(hasSetTextAction())[0].assertTextContains("80.00") // the balance, not the month's budget
+        compose.onNodeWithText("Add Category").performClick()
+        compose.onAllNodes(hasSetTextAction())[1].performTextReplacement("Food")
+        compose.onAllNodes(hasSetTextAction())[2].performTextReplacement("100")
+        compose.onNodeWithText("-$20.00 unallocated: lower a category or raise the balance").assertExists()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("500")
+        compose.onNodeWithText("$400.00 unallocated").assertExists()
+        compose.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf("Food" to 10_000L), budget.categories.map { it.name to it.allocated })
+        assertEquals(50_000, budget.balance)
+    }
+
+    @Test
+    fun homeCardSwipesBetweenWeeksAndThisMonthsCategories() {
+        val today = LocalDate.now()
+        budget.updateBalance(50_000)
+        budget.updateCategories(listOf(Category("food", "Food", 10_000)), 0)
+        budget.addExpense(4_000, "Lunch", null, time = millis(today), category = "food")
+        budget.addExpense(3_000, "Old lunch", null, time = millis(today.minusMonths(1)), category = "food")
+        show()
+
+        compose.onNodeWithContentDescription("Show breakdown").performClick()
+        compose.onNodeWithContentDescription("Page 1 of 2").assertExists()
+        compose.onNodeWithText("This week", substring = true).assertExists()
+
+        compose.onNodeWithText("Week 1", substring = true).performTouchInput { swipeLeft() }
+        compose.onNodeWithContentDescription("Page 2 of 2").assertExists()
+        compose.onNodeWithText("$40.00 of\u00A0$100.00", substring = true).assertExists() // last month's lunch not counted
+        compose.onNodeWithText("$60.00 left", substring = true).assertExists()
+        compose.onNodeWithText("$370.00", substring = true).assertExists() // unallocated: 430 left, Food claims 60
+
+        compose.onNodeWithContentDescription("Hide breakdown").performClick()
+        compose.onNodeWithContentDescription("Show breakdown").performClick()
+        compose.onNodeWithContentDescription("Page 2 of 2").assertExists()
+    }
+
+    @Test
+    fun noHomeCategoriesMeansNoPages() {
+        show()
+        compose.onNodeWithContentDescription("Show weekly breakdown").performClick()
+        compose.onNodeWithText("Week 1", substring = true).assertExists()
+        compose.onAllNodes(hasContentDescription("Page ", substring = true)).assertCountEquals(0)
+        compose.onNodeWithContentDescription("Hide weekly breakdown").assertExists()
+    }
+
+    @Test
+    fun addExpensePicksAHomeCategory() {
+        budget.updateCategories(listOf(Category("food", "Food", 10_000), Category("fun", "Fun", 0)), 0)
+        show()
+        compose.onNodeWithContentDescription("Add expense").performClick()
+        compose.onNode(hasText("Fun") and !hasSetTextAction()).performClick().assertIsSelected()
+        compose.onNodeWithText("Amount").performTextReplacement("12")
+        compose.onNodeWithText("Add").performClick()
+
+        assertEquals("fun", budget.expenses.single().category)
     }
 
     @Test
@@ -269,6 +342,19 @@ class BudgetScreenTest : ComposeTest() {
         assertTrue(budget.expenses.isEmpty())
         assertEquals(0, budget.balance)
         compose.onNodeWithText("No expenses yet").assertIsDisplayed()
+    }
+
+    @Test
+    fun clearAllAtHomeKeepsCategoriesWithoutSayingSo() {
+        val food = Category("food", "Food", 10_000)
+        budget.updateCategories(listOf(food), 0)
+        budget.addExpense(100, "Lunch", null, category = "food")
+        show()
+
+        menu("Clear All")
+        compose.onNodeWithText("This deletes every expense and resets the balance to $0.00.").assertIsDisplayed()
+        compose.onNodeWithText("Clear").performClick()
+        assertEquals(listOf(food), budget.categories.toList())
     }
 
     @Test
@@ -356,5 +442,20 @@ class BudgetScreenTest : ComposeTest() {
         compose.onNodeWithText("Oldest").assertIsDisplayed()
         assertNull(host.scrollToId)
         compose.onNodeWithText("Select Category").assertDoesNotExist() // home has no categories
+    }
+
+    @Test
+    fun kastImportAsksForAHomeCategory() {
+        budget.updateCategories(listOf(Category("food", "Food", 10_000)), 0)
+        val imported = budget.addExpense(812, "UBER EATS", null)
+        show()
+
+        compose.runOnIdle { host.scrollToId = imported.id }
+        compose.onNodeWithText("Select Category").assertIsDisplayed()
+        compose.onNode(hasText("Food") and !hasSetTextAction()).performClick()
+        compose.onNodeWithText("Save").performClick()
+
+        assertEquals("food", budget.expenses.single().category)
+        compose.onNodeWithText(" · Food", substring = true).assertIsDisplayed()
     }
 }

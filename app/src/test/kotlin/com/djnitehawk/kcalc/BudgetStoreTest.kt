@@ -137,12 +137,9 @@ class BudgetStoreTest : AppTest() {
     }
 
     @Test
-    fun clearAllInHomeKeepsCategories() {
-        store.switchMode("LKR")
+    fun clearAllInHomeKeepsCategoriesWithTheirAllocations() {
         store.updateCategories(listOf(Category("food", "Food", 1_000)), 1_000)
-        store.switchMode("LKR")
-        store.updateBalance(500)
-        store.addExpense(100, "A", null)
+        store.addExpense(100, "A", null, category = "food")
 
         store.clearAll()
 
@@ -163,6 +160,22 @@ class BudgetStoreTest : AppTest() {
         assertEquals(0, store.balance)
         assertEquals(listOf(Category("food", "Food", 0, "Pizza")), store.categories)
         assertEquals(listOf(Category("food", "Food", 0, "Pizza")), reloaded().categories.toList())
+    }
+
+    @Test
+    fun homeAndTravelKeepSeparateCategories() {
+        val food = Category("food", "Food", 1_000)
+        val taxi = Category("taxi", "Taxi", 2_000)
+        store.updateCategories(listOf(food), 0)
+        store.switchMode("LKR")
+        assertTrue(store.categories.isEmpty())
+        store.updateCategories(listOf(taxi), 0)
+
+        store.switchMode("LKR")
+        assertEquals(listOf(food), store.categories)
+        assertEquals(listOf(food), reloaded().categories.toList())
+        store.switchMode("LKR")
+        assertEquals(listOf(taxi), store.categories)
     }
 
     @Test
@@ -197,6 +210,24 @@ class BudgetStoreTest : AppTest() {
         assertEquals(listOf(1_000L, 0L), b.categories.map { it.spent })
         assertEquals(10_000 - 2_000 - 2_000L, b.unallocated)
         assertTrue(b.uncategorized.isEmpty())
+    }
+
+    @Test
+    fun homeCategoryBreakdownCountsOnlyThisMonth() {
+        val food = Category("food", "Food", 10_000)
+        store.updateBalance(50_000)
+        store.updateCategories(listOf(food), 0)
+        val june = store.addExpense(4_000, "June", null, time = millis(LocalDate.of(2026, 6, 3)), category = "food")
+        val misc = store.addExpense(500, "Misc", null, time = millis(LocalDate.of(2026, 6, 2)))
+        store.addExpense(3_000, "May", null, time = millis(LocalDate.of(2026, 5, 31)), category = "food")
+        store.addExpense(200, "May misc", null, time = millis(LocalDate.of(2026, 5, 30)))
+
+        val b = store.categoryBreakdown(today = LocalDate.of(2026, 6, 10))
+
+        assertEquals(listOf(CategorySpend(food, 4_000, listOf(june))), b.categories)
+        assertEquals(listOf(misc), b.uncategorized)
+        // Balance 50,000 - 7,700 spent; Food still claims 6,000 of June's allocation.
+        assertEquals(42_300 - 6_000L, b.unallocated)
     }
 
     @Test

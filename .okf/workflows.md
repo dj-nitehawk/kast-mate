@@ -56,8 +56,9 @@ testing ends. Kill kCalc's process before clearing or restoring, or its in-memor
 files.
 
 ## README screenshots
-`docs/screenshots/` shows sample data in the phone's travel ledger plus the Card/ATM tabs. Never screenshot Home mode
-for docs: it holds the user's real budget. Capture with `adb exec-out screencap -p`, crop the top 130 px (status bar)
+`docs/screenshots/` holds six shots, shown 3×2 in the README: home weeks and categories, travel categories and
+expense log, Card, ATM. Home mode holds the user's real budget, so shoot it only with sample data loaded after the
+backup above, then restore (owner choice). Capture with `adb exec-out screencap -p`, crop the top 130 px (status bar)
 and scale to 540 px wide.
 
 ## Dependencies
