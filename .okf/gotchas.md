@@ -45,6 +45,9 @@ tags: [gotcha, maintain]
   preferred dialog width. On a wider screen, a platform-width dialog (e.g. `AlertDialog`) holding a focused text field
   is re-measured forever: Compose never goes idle, the test fails after 60 s with `AppNotIdleException`, and later
   tests in the run may fail with out-of-memory errors.
+- The balance card's chevron merges into the card's clickable node, and a click on that merged node lands at the
+  card's center, often on a breakdown tile (tapping one filters the log). Tests collapse the card with
+  `onNodeWithContentDescription("Hide …", useUnmergedTree = true)` so the tap hits the chevron itself.
 
 ## When to update OKF
 Evaluate OKF (per [AGENTS.md](../AGENTS.md)) when a change touches:

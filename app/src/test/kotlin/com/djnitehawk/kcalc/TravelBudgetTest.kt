@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -81,7 +82,7 @@ class TravelBudgetTest : ComposeTest() {
         compose.onNodeWithText("$5.00 spent", substring = true).assertExists()
         compose.onNodeWithText("Unallocated", substring = true).assertExists()
         compose.onNodeWithText("$180.00", substring = true).assertExists()
-        compose.onNodeWithContentDescription("Hide categories").performClick()
+        compose.onNodeWithContentDescription("Hide categories", useUnmergedTree = true).performClick()
         compose.onNodeWithContentDescription("Show categories").assertExists()
     }
 
@@ -95,6 +96,46 @@ class TravelBudgetTest : ComposeTest() {
         compose.onNodeWithContentDescription("Show categories").performClick()
         fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
         assertTrue(top("$15.00 spent") < top("$10.00 of\u00A0$100.00")) // Taxi above Food, against saved order
+    }
+
+    @Test
+    fun tappingACategoryShowsOnlyItsExpenses() {
+        budget.updateCategories(listOf(food, taxi), 30_000)
+        budget.addExpense(4_000, "Lunch", null, time = 2, category = "food")
+        budget.addExpense(1_500, "Ride", null, time = 1, category = "taxi")
+        show()
+
+        compose.onNodeWithContentDescription("Show categories").performClick()
+        compose.onNodeWithText("Taxi").performClick()
+        compose.onNodeWithText("Taxi").assertIsSelected()
+        compose.onNodeWithText("Taxi expenses").assertExists()
+        compose.onNodeWithText("Ride").assertExists()
+        compose.onNodeWithText("Lunch").assertDoesNotExist()
+        compose.onNodeWithText("$40.00 of\u00A0$100.00", substring = true).assertDoesNotExist() // Food is hidden
+
+        compose.onNodeWithText("Taxi").performClick()
+        compose.onNodeWithText("Recent expenses").assertExists()
+        compose.onNodeWithText("Lunch").assertExists()
+    }
+
+    @Test
+    fun addingAnExpenseKeepsTheFilterOnlyIfItFits() {
+        budget.updateCategories(listOf(food, taxi), 30_000)
+        budget.addExpense(1_500, "Ride", null, time = 1, category = "taxi")
+        show()
+        compose.onNodeWithContentDescription("Show categories").performClick()
+        compose.onNodeWithText("Taxi").performClick()
+
+        fun add(amount: String, category: String) {
+            compose.onNodeWithContentDescription("Add expense").performClick()
+            compose.onNode(hasText(category) and hasAnyAncestor(isDialog())).performClick()
+            compose.onNodeWithText("Amount").performTextReplacement(amount)
+            compose.onNodeWithText("Add").performClick()
+        }
+        add("7", "Taxi")
+        compose.onNodeWithText("Taxi expenses").assertExists()
+        add("12", "Food")
+        compose.onNodeWithText("Recent expenses").assertExists()
     }
 
     @Test
