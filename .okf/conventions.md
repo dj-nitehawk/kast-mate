@@ -9,7 +9,8 @@ tags: [conventions]
 
 - New feature state goes in a `*Store` class backed by its own `SharedPreferences` file; UI goes in a `*Screen`
   composable. A new tab is a new `Tab` enum entry plus a `when` branch in `MainActivity`.
-- Budget money is `Long` cents. Parse with `parseMoney` and format with `formatMoney` (`BudgetStore.kt`); calculator
+- Budget money is `Long` cents. Parse with `parseMoney`, format with `formatMoney`, and prefill money fields with
+  `moneyInputText` (`BudgetStore.kt`); calculator
   values are `Double` formatted via the `Currency` enum and `decimalFormat` helpers (`CalcStore.kt`).
 - Displayed negatives use a true minus sign (U+2212 `−`), not a hyphen: `formatMoney`, `Currency.format` and expense
   rows. UI tests must assert `"−$5.00"`; a hyphen never matches.

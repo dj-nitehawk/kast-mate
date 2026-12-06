@@ -215,6 +215,18 @@ class BudgetStoreTest : AppTest() {
     }
 
     @Test
+    fun categorySpendIsOnlyTrackedWithNothingAllocatedAndOverPastItsAllocation() {
+        fun spend(allocated: Long, spent: Long) = CategorySpend(Category("c", "Food", allocated), spent, emptyList())
+
+        val tracked = spend(0, 1_500)
+        assertTrue(tracked.tracked)
+        assertFalse(tracked.over)
+        assertFalse(spend(1_000, 1_001).tracked)
+        assertTrue(spend(1_000, 1_001).over)
+        assertFalse(spend(1_000, 1_000).over)
+    }
+
+    @Test
     fun categoryBreakdownAcceptsADraft() {
         store.switchMode("LKR")
         store.addExpense(1_000, "Lunch", null, category = "food")

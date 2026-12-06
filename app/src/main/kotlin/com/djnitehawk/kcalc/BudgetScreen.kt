@@ -102,6 +102,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -133,7 +134,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.UUID
@@ -692,39 +692,26 @@ private fun WeekSummary(number: Int, week: BudgetWeek, today: LocalDate, calc: C
         Modifier
             .fillMaxWidth()
             // Highlighted for this week, else the neutral tile categories use, so weeks don't run together.
-            .background(if (current) colors.secondaryContainer else colors.surfaceContainerLow, MaterialTheme.shapes.medium)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .breakdownTile(if (current) colors.secondaryContainer else colors.surfaceContainerLow),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
             if (current) Text("This week", style = MaterialTheme.typography.labelMedium, color = colors.primary)
         }
-        SpendBar(week.spent, week.allotment)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                // Wraps like CategorySummary's.
-                Text(
-                    "${formatMoney(week.spent)} of\u00A0${formatMoney(week.allotment)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurface,
-                )
-                LocalAmount(calc.localAmount(week.expenses))
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    when {
-                        left < 0 -> "Over by ${formatMoney(-left)}"
-                        current -> "${formatMoney(left)} left"
-                        else -> "Saved ${formatMoney(left)}"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (left < 0) colors.error else if (current) colors.onSurface else colors.primary,
-                )
-                // Overspending is money already charged, so no fee comes off it.
-                LocalAmount(calc.localAmount(abs(left), spendable = left >= 0))
-            }
-        }
+        SpendProgress(
+            week.spent,
+            week.allotment,
+            calc.localAmount(week.expenses),
+            left,
+            when {
+                left < 0 -> "Over by ${formatMoney(-left)}"
+                current -> "${formatMoney(left)} left"
+                else -> "Saved ${formatMoney(left)}"
+            },
+            if (left < 0) colors.error else if (current) colors.onSurface else colors.primary,
+            calc,
+        )
     }
 }
 
@@ -759,13 +746,11 @@ private fun CategoryBreakdownList(breakdown: CategoryBreakdown, calc: CalcStore)
 private fun CategorySummary(spend: CategorySpend, calc: CalcStore) {
     val colors = MaterialTheme.colorScheme
     val left = spend.left
-    val tracked = spend.category.allocated == 0L
     Column(
         Modifier
             .fillMaxWidth()
             // A tile like the current week's, in a neutral tone, so neighboring categories don't run together.
-            .background(colors.surfaceContainerLow, MaterialTheme.shapes.medium)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .breakdownTile(colors.surfaceContainerLow),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -778,38 +763,56 @@ private fun CategorySummary(spend: CategorySpend, calc: CalcStore) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (tracked) {
+            if (spend.tracked) {
                 Column(horizontalAlignment = Alignment.End) {
                     Text("${formatMoney(spend.spent)} spent", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     LocalAmount(calc.localAmount(spend.expenses))
                 }
             }
         }
-        if (!tracked) {
-            SpendBar(spend.spent, spend.category.allocated)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    // Wraps when long, the no-break space keeping "of" with its amount: "$2,280.00" / "of $250.00".
-                    Text(
-                        "${formatMoney(spend.spent)} of\u00A0${formatMoney(spend.category.allocated)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurface,
-                    )
-                    LocalAmount(calc.localAmount(spend.expenses))
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        if (left < 0) "Over by ${formatMoney(-left)}" else "${formatMoney(left)} left",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (left < 0) colors.error else colors.onSurface,
-                    )
-                    // Overspending is money already charged, so no fee comes off it.
-                    LocalAmount(calc.localAmount(abs(left), spendable = left >= 0))
-                }
-            }
+        if (!spend.tracked) {
+            SpendProgress(
+                spend.spent,
+                spend.category.allocated,
+                calc.localAmount(spend.expenses),
+                left,
+                if (spend.over) "Over by ${formatMoney(-left)}" else "${formatMoney(left)} left",
+                if (spend.over) colors.error else colors.onSurface,
+                calc,
+            )
         }
     }
 }
+
+/**
+ * A breakdown tile's progress: the bar, then [spent] of [budget] and [leftText] (what's [left], over, or saved), each
+ * with its local amount.
+ */
+@Composable
+private fun SpendProgress(spent: Long, budget: Long, spentLocal: String?, left: Long, leftText: String, leftColor: Color, calc: CalcStore) {
+    SpendBar(spent, budget)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            // Wraps when long, the no-break space keeping "of" with its amount: "$2,280.00" / "of $250.00".
+            Text(
+                "${formatMoney(spent)} of\u00A0${formatMoney(budget)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            LocalAmount(spentLocal)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(leftText, style = MaterialTheme.typography.bodyMedium, color = leftColor)
+            // Overspending is money already charged, so no fee comes off it.
+            LocalAmount(calc.localAmount(abs(left), spendable = left >= 0))
+        }
+    }
+}
+
+/** The rounded tile a breakdown entry sits on, so neighboring entries don't run together. */
+@Composable
+private fun Modifier.breakdownTile(color: Color) =
+    background(color, MaterialTheme.shapes.medium).padding(horizontal = 12.dp, vertical = 10.dp)
 
 /**
  * A muted breakdown entry with nothing to track progress against: a label and an amount with its local amount. [tile]
@@ -821,8 +824,7 @@ private fun BreakdownLine(label: String, amount: String, local: String?, error: 
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (tile) Modifier.background(colors.surfaceContainerLow, MaterialTheme.shapes.medium) else Modifier)
-            .padding(horizontal = 12.dp, vertical = if (tile) 10.dp else 4.dp),
+            .then(if (tile) Modifier.breakdownTile(colors.surfaceContainerLow) else Modifier.padding(horizontal = 12.dp, vertical = 4.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
@@ -875,13 +877,13 @@ private fun CategoriesDialog(
     // the dialog may be opened for a category instead, so it opens without the keyboard.
     val focusTotal = remember { home && store.categories.isEmpty() }
     var totalText by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        val text = if (total >= 0) BigDecimal.valueOf(total, 2).toPlainString() else ""
+        val text = if (total >= 0) moneyInputText(total) else ""
         mutableStateOf(TextFieldValue(text, TextRange(if (focusTotal) 0 else text.length, text.length)))
     }
     val totalFocus = remember { FocusRequester() }
     val drafts = rememberSaveable(saver = categoryDraftsSaver) {
         store.categories.map {
-            CategoryDraft(it.id, it.name, if (it.allocated == 0L) "" else BigDecimal.valueOf(it.allocated, 2).toPlainString(), it.icon.orEmpty())
+            CategoryDraft(it.id, it.name, if (it.allocated == 0L) "" else moneyInputText(it.allocated), it.icon.orEmpty())
         }.toMutableStateList()
     }
     // The one category open for editing; the others show as compact rows. A new one opens with its name focused, an
@@ -1260,13 +1262,11 @@ private fun CategorySummaryRow(
 private fun spendNote(spend: CategorySpend): String? {
     if (spend.spent == 0L) return null
     return "${formatMoney(spend.spent)} spent" + when {
-        spend.category.allocated == 0L -> ""
+        spend.tracked -> ""
         spend.over -> ", over by ${formatMoney(-spend.left)}"
         else -> ", ${formatMoney(spend.left)} left"
     }
 }
-
-private val CategorySpend.over get() = left < 0 && category.allocated > 0
 
 /** The payday field's width, which the month's dates under it share. */
 private val paydayWidth = 112.dp
@@ -1401,7 +1401,7 @@ private fun ExpenseDialog(
         // Selected for retyping only when focused; unfocused, the highlight would just look odd.
         mutableStateOf(TextFieldValue(initialDescription, TextRange(if (autoFocus) 0 else initialDescription.length, initialDescription.length)))
     }
-    var amount by rememberSaveable { mutableStateOf(expense?.let { BigDecimal.valueOf(it.cents, 2).toPlainString() }.orEmpty()) }
+    var amount by rememberSaveable { mutableStateOf(expense?.let { moneyInputText(it.cents) }.orEmpty()) }
     var category by rememberSaveable { mutableStateOf(expense?.category) }
     val focusRequester = remember { FocusRequester() }
     val cents = parseMoney(amount)

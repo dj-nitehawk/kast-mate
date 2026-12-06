@@ -50,9 +50,14 @@ private fun paydayIn(month: YearMonth, payday: Int): LocalDate = month.atDay(min
  */
 data class Category(val id: String, val name: String, val allocated: Long, val icon: String? = null)
 
-/** A [Category]'s [expenses] and their total; [left] goes negative once it's overspent. */
+/**
+ * A [Category]'s [expenses] and their total; [left] goes negative once it's overspent. With nothing allocated it's only
+ * [tracked], so it's never [over].
+ */
 data class CategorySpend(val category: Category, val spent: Long, val expenses: List<Expense>) {
     val left get() = category.allocated - spent
+    val tracked get() = category.allocated == 0L
+    val over get() = !tracked && left < 0
 }
 
 /**
@@ -328,3 +333,6 @@ fun isMoneyInput(text: String) = moneyInput.matches(text)
 
 /** Parses text accepted by [isMoneyInput] into cents, or null if it has no digits. */
 fun parseMoney(text: String): Long? = text.toBigDecimalOrNull()?.movePointRight(2)?.toLong()
+
+/** [cents] as text for a money field: accepted by [isMoneyInput], parsed back by [parseMoney]. */
+fun moneyInputText(cents: Long): String = BigDecimal.valueOf(cents, 2).toPlainString()

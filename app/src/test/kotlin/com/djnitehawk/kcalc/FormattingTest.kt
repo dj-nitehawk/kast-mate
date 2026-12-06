@@ -37,6 +37,15 @@ class FormattingTest {
     }
 
     @Test
+    fun moneyInputTextRoundTrips() {
+        assertEquals("1234.56", moneyInputText(123_456))
+        listOf(0L, 5L, 123_456L, 99_999_999_999L).forEach {
+            assertTrue("$it", isMoneyInput(moneyInputText(it)))
+            assertEquals(it, parseMoney(moneyInputText(it)))
+        }
+    }
+
+    @Test
     fun numberInputAllowsThousandsSeparators() {
         listOf("", "1", "1,234", "1,234.5", ".5", "12.").forEach { assertTrue(it, isNumberInput(it)) }
         listOf("1.2.3", "-1", "1a", "1 000").forEach { assertFalse(it, isNumberInput(it)) }
