@@ -72,7 +72,8 @@ Resources: `app/src/main/res/` (drawables, adaptive launcher icon in `mipmap-any
 
 ## Persistence
 `SharedPreferences` only, JSON strings for structured values. Changing key names or JSON fields loses or breaks
-existing user data on the phone (no migration layer).
+existing user data on the phone (no migration layer). Read saved `Currency` / `CategoryIcon` names with
+`Currency.named` / `CategoryIcon.named` (null for an unknown name), never `valueOf`, which throws.
 
 | Prefs file | Owner | Contents |
 | --- | --- | --- |

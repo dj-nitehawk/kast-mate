@@ -196,8 +196,7 @@ class BudgetStore private constructor(context: Context) {
         today: LocalDate = LocalDate.now(),
         payday: Int = this.payday,
     ): CategoryBreakdown {
-        val month = budgetMonth(today, payday)
-        val counted = if (travel) expenses else expenses.filter { it.day() in month }
+        val counted = periodExpenses(today, payday)
         val byCategory = counted.groupBy { it.category }
         val spends = categories.map { c ->
             val list = byCategory[c.id].orEmpty()
@@ -218,9 +217,9 @@ class BudgetStore private constructor(context: Context) {
         val days = ChronoUnit.DAYS.between(month.start, month.endInclusive).toInt() + 1
         val starts = List(WEEKS) { month.start.plusDays((it * (days / WEEKS) + minOf(it, days % WEEKS)).toLong()) }
         val weekExpenses = List(WEEKS) { mutableListOf<Expense>() }
-        expenses.forEach {
+        periodExpenses(today).forEach {
             val date = it.day()
-            if (date in month) weekExpenses[starts.indexOfLast { start -> start <= date }] += it
+            weekExpenses[starts.indexOfLast { start -> start <= date }] += it
         }
         val spent = weekExpenses.map { week -> week.sumOf { it.cents } }
         var left = balance + spent.sum()
@@ -233,6 +232,16 @@ class BudgetStore private constructor(context: Context) {
             BudgetWeek(starts[week], end, allotment, spent[week], weekExpenses[week])
         }
     }
+
+    /** The expenses counting toward the current period's budget: travel's whole trip, or home's [budgetMonth] for [today]. */
+    fun periodExpenses(today: LocalDate = LocalDate.now(), payday: Int = this.payday): List<Expense> =
+        if (travel) expenses else budgetMonth(today, payday).let { month -> expenses.filter { it.day() in month } }
+
+    /** Total of [periodExpenses]. */
+    fun periodSpent(today: LocalDate = LocalDate.now()): Long = periodExpenses(today).sumOf { it.cents }
+
+    /** The current period's budget: what's left ([balance]) plus what the period has spent ([periodSpent]). */
+    fun periodBudget(today: LocalDate = LocalDate.now()): Long = balance + periodSpent(today)
 
     /**
      * Home's budget month holding [today]: from the last [payday] on or before it to the day before the next one.

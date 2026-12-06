@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
@@ -493,6 +494,19 @@ class BudgetScreenTest : ComposeTest() {
     }
 
     @Test
+    fun lastMonthsSpendingStaysInTheLogButNotInThisMonthsTotal() {
+        val today = LocalDate.now()
+        budget.updateBalance(40_000)
+        budget.addExpense(1_000, "Coffee", null, time = millis(today))
+        budget.addExpense(5_000, "Last month", null, time = millis(budget.budgetMonth(today).start.minusDays(1)))
+        show()
+
+        compose.onNodeWithText("$10.00 of ${formatMoney(budget.balance + 1_000)} spent this month", substring = true)
+            .assertIsDisplayed()
+        compose.onNodeWithText("Last month").assertExists()
+    }
+
+    @Test
     fun balanceShowsWhatItBuysLocally() {
         budget.updateBalance(10_200)
         show(testCalcWithRate(300.0))
@@ -660,6 +674,22 @@ class BudgetScreenTest : ComposeTest() {
         compose.onNodeWithText("Oldest").assertIsDisplayed()
         assertNull(host.scrollToId)
         compose.onNodeWithText("Select Category").assertDoesNotExist() // home has no categories
+    }
+
+
+    @Test
+    fun kastImportScrollsTheExpenseJustBelowItsDayHeader() {
+        val ids = List(30) { budget.addExpense(100, "Old $it", null, time = millis(LocalDate.now().minusDays(it + 1L))).id }
+        show()
+
+        compose.runOnIdle { host.scrollToId = ids[15] }
+        compose.waitForIdle()
+        val day = LocalDate.now().minusDays(16)
+        val dayFormat = if (day.year == LocalDate.now().year) "EEE, MMM d" else "EEE, MMM d, yyyy"
+        val header = compose.onNodeWithText(DateTimeFormatter.ofPattern(dayFormat).format(day)).getUnclippedBoundsInRoot()
+        val row = compose.onNodeWithText("Old 15").getUnclippedBoundsInRoot()
+        assertTrue(row.top >= header.bottom) // not under its sticky day header
+        compose.onNodeWithText("Old 14").assertDoesNotExist() // the day before it is scrolled past
     }
 
     @Test

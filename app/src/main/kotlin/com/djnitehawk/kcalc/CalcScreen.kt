@@ -1,7 +1,6 @@
 package com.djnitehawk.kcalc
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,34 +69,17 @@ private val clockFormat = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalcScreen(store: CalcStore, mode: CalcMode, title: String, modifier: Modifier = Modifier) {
-    var menuOpen by remember { mutableStateOf(false) }
     var editingFees by rememberSaveable { mutableStateOf(false) }
     val currency = store.currency
 
-    // Runs when the screen appears, whenever the app returns to the foreground, and on currency change.
-    LifecycleResumeEffect(currency) {
-        store.refreshRate(force = false)
-        onPauseOrDispose {}
-    }
+    RefreshRateOnResume(store)
 
     Column(modifier) {
         TopAppBar(
             title = { Text(title) },
             actions = {
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "Menu")
-                    }
-                    OverflowMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        OverflowMenuItem(
-                            "Fee Settings",
-                            R.drawable.ic_tune,
-                            onClick = {
-                                menuOpen = false
-                                editingFees = true
-                            },
-                        )
-                    }
+                OverflowMenu {
+                    OverflowMenuItem("Fee Settings", R.drawable.ic_tune, onClick = { editingFees = true })
                 }
             },
         )
@@ -143,6 +125,15 @@ fun CalcScreen(store: CalcStore, mode: CalcMode, title: String, modifier: Modifi
     }
 }
 
+/** Refreshes [store]'s rate when the screen appears, whenever the app returns to the foreground, and on currency change. */
+@Composable
+internal fun RefreshRateOnResume(store: CalcStore) {
+    LifecycleResumeEffect(store.currency) {
+        store.refreshRate(force = false)
+        onPauseOrDispose {}
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CurrencyPicker(currency: Currency, onSelect: (Currency) -> Unit) {
@@ -156,7 +147,7 @@ private fun CurrencyPicker(currency: Currency, onSelect: (Currency) -> Unit) {
         expanded = false
         query = ""
         focusManager.clearFocus()
-        if (pick != null && pick != currency) onSelect(pick)
+        if (pick != null) onSelect(pick)
     }
 
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (it) expanded = true else close() }) {
@@ -271,7 +262,7 @@ private fun RateSection(store: CalcStore) {
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
-            IconButton(onClick = { store.refreshRate(force = true) }, enabled = !store.isFetching && !(rate?.visaDay != null && rate.isFresh)) {
+            IconButton(onClick = { store.refreshRate(force = true) }, enabled = !store.isFetching && rate?.isFreshVisa != true) {
                 if (store.isFetching) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 } else {
@@ -338,7 +329,6 @@ internal fun clock(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.system
 @Composable
 private fun FeeSettingsDialog(mode: CalcMode, fees: Fees, onDismiss: () -> Unit, onSave: (Fees) -> Unit) {
     fun plain(value: Double) = decimalFormat(0, 6).format(value).replace(",", "")
-    fun parse(text: String) = text.replace(",", "").toDoubleOrNull()
 
     var currencyPct by rememberSaveable { mutableStateOf(plain(fees.currencyPct)) }
     var atmPct by rememberSaveable { mutableStateOf(plain(fees.atmPct)) }
@@ -348,7 +338,7 @@ private fun FeeSettingsDialog(mode: CalcMode, fees: Fees, onDismiss: () -> Unit,
     var smallPurchase by rememberSaveable { mutableStateOf(plain(fees.smallPurchase)) }
 
     val days = perDay.toIntOrNull()?.takeIf { it >= 1 }
-    val values = listOf(currencyPct, atmPct, atmFlat, limit, smallPurchase).map(::parse)
+    val values = listOf(currencyPct, atmPct, atmFlat, limit, smallPurchase).map(::parseNumberOrNull)
     val valid = days != null && values.all { it != null }
 
     AlertDialog(
@@ -356,20 +346,20 @@ private fun FeeSettingsDialog(mode: CalcMode, fees: Fees, onDismiss: () -> Unit,
         title = { Text("Fee Settings") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumberField(currencyPct, { currencyPct = it }, "Currency fee %", isError = parse(currencyPct) == null)
+                NumberField(currencyPct, { currencyPct = it }, "Currency fee %", isError = parseNumberOrNull(currencyPct) == null)
                 if (mode == CalcMode.Atm) {
-                    NumberField(atmPct, { atmPct = it }, "ATM fee %", isError = parse(atmPct) == null)
-                    NumberField(atmFlat, { atmFlat = it }, "ATM flat fee $", isError = parse(atmFlat) == null)
+                    NumberField(atmPct, { atmPct = it }, "ATM fee %", isError = parseNumberOrNull(atmPct) == null)
+                    NumberField(atmFlat, { atmFlat = it }, "ATM flat fee $", isError = parseNumberOrNull(atmFlat) == null)
                     NumberField(
                         limit,
                         { limit = it },
                         "Max per withdrawal $",
                         supportingText = "0 means no limit",
-                        isError = parse(limit) == null,
+                        isError = parseNumberOrNull(limit) == null,
                     )
                     NumberField(perDay, { perDay = it }, "Withdrawals per day", isError = days == null)
                 } else {
-                    NumberField(smallPurchase, { smallPurchase = it }, "Fee under $25 $", isError = parse(smallPurchase) == null)
+                    NumberField(smallPurchase, { smallPurchase = it }, "Fee under $25 $", isError = parseNumberOrNull(smallPurchase) == null)
                 }
                 Text(
                     "Defaults are KAST's published fees.",

@@ -61,6 +61,13 @@ class FormattingTest {
     }
 
     @Test
+    fun parseNumberOrNullRejectsEmptyAndOverlongInput() {
+        assertEquals(1_234.5, parseNumberOrNull("1,234.5"))
+        assertNull(parseNumberOrNull(""))
+        assertNull(parseNumberOrNull("9".repeat(400))) // past Double range: would be Infinity
+    }
+
+    @Test
     fun usdRoundsToCents() {
         assertEquals("$3.00", usd(3.0))
         assertEquals("$1,234.57", usd(1_234.567))

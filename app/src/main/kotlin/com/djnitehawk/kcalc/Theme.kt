@@ -1,11 +1,13 @@
 package com.djnitehawk.kcalc
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
@@ -13,6 +15,12 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -117,25 +125,42 @@ val typography = Typography().run {
 }
 
 
-/** Top bar overflow menu, tinted so it stands out from the grey cards it opens over (the default looked tucked behind them). */
+/** Closes the enclosing [OverflowMenu]; [OverflowMenuItem] calls it before its action. */
+private val LocalCloseOverflowMenu = staticCompositionLocalOf<() -> Unit> { {} }
+
+/**
+ * Top bar ⋮ button and its menu, tinted so it stands out from the grey cards it opens over (the default looked tucked
+ * behind them).
+ */
 @Composable
-fun OverflowMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismissRequest,
-        shape = RoundedCornerShape(16.dp),
-        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-        content = content,
-    )
+fun OverflowMenu(content: @Composable ColumnScope.() -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "Menu")
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        ) {
+            CompositionLocalProvider(LocalCloseOverflowMenu provides { expanded = false }) { content() }
+        }
+    }
 }
 
-/** [OverflowMenu] entry with a leading icon. [destructive] colors it with the error role. */
+/** [OverflowMenu] entry with a leading icon; closes the menu before [onClick]. [destructive] colors it with the error role. */
 @Composable
 fun OverflowMenuItem(text: String, @DrawableRes icon: Int, onClick: () -> Unit, destructive: Boolean = false) {
     val error = MaterialTheme.colorScheme.error
+    val close = LocalCloseOverflowMenu.current
     DropdownMenuItem(
         text = { Text(text) },
-        onClick = onClick,
+        onClick = {
+            close()
+            onClick()
+        },
         leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
         colors = if (destructive) MenuDefaults.itemColors(textColor = error, leadingIconColor = error) else MenuDefaults.itemColors(),
     )

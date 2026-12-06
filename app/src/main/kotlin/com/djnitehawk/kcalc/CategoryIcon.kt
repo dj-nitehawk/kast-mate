@@ -115,6 +115,9 @@ enum class CategoryIcon(val drawable: Int, words: String) {
     val words = words.split(' ').toSet()
 
     companion object {
+        /** The icon saved as [name], or null if it's unknown (renamed or removed), where `valueOf` would throw. */
+        fun named(name: String?): CategoryIcon? = entries.find { it.name == name }
+
         /**
          * The icon for the first word of [name] that suggests one, trying it joined with the next word first, so "Uber
          * Eats" is food rather than a taxi.
@@ -156,4 +159,4 @@ val CategoryIcon.label: String get() = name.replace(wordBoundary, " ")
 private val wordBoundary = Regex("(?<=[a-z])(?=[A-Z])")
 
 /** The user's pick, else the icon the name suggests, else null (shown as a letter badge). */
-val Category.shownIcon get() = CategoryIcon.entries.find { it.name == icon } ?: CategoryIcon.detect(name)
+val Category.shownIcon get() = CategoryIcon.named(icon) ?: CategoryIcon.detect(name)

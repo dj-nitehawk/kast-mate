@@ -131,14 +131,12 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.UUID
-import kotlin.math.abs
 import kotlin.math.roundToLong
 
 // Fits descenders on the second line (e.g. a travel category's "g").
@@ -175,7 +173,6 @@ fun BudgetScreen(
         filterWeek = null
         filterCategory = null
     }
-    var menuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // Outlives this tab, so switching tabs doesn't drop a pending Undo.
@@ -219,10 +216,7 @@ fun BudgetScreen(
     }
 
     // Keeps the rate behind the foreign amounts fresh, as the calculator tabs do.
-    LifecycleResumeEffect(calc.currency) {
-        calc.refreshRate(force = false)
-        onPauseOrDispose {}
-    }
+    RefreshRateOnResume(calc)
 
     val today = LocalDate.now()
     val weeks = if (store.travel) null else store.weeklyBreakdown(today)
@@ -261,54 +255,29 @@ fun BudgetScreen(
             TopAppBar(
                 title = { Text(if (store.travel) "Travel Budget" else "Budget") },
                 actions = {
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "Menu")
-                        }
-                        OverflowMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            OverflowMenuItem(
-                                if (store.travel) "Switch to Home" else "Switch to Travel",
-                                if (store.travel) R.drawable.ic_home else R.drawable.ic_flight,
-                                onClick = {
-                                    menuOpen = false
-                                    // A pending Undo would restore the entry into the other ledger.
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    // The pick belongs to this ledger, and the pager settling elsewhere may not clear it.
-                                    showAll()
-                                    store.switchMode(calc.currency.name)
-                                        ?.let { name -> Currency.entries.find { it.name == name } }
-                                        ?.takeIf { it != calc.currency }
-                                        ?.let(calc::selectCurrency)
-                                    scope.launch { listState.scrollToItem(0) }
-                                },
-                            )
-                            OverflowMenuItem(
-                                "Edit Budget",
-                                R.drawable.ic_tune,
-                                onClick = {
-                                    menuOpen = false
-                                    editingCategories = true
-                                },
-                            )
-                            OverflowMenuItem(
-                                "KAST Notifications",
-                                R.drawable.ic_notifications,
-                                onClick = {
-                                    menuOpen = false
-                                    notificationAccess.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                },
-                            )
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            OverflowMenuItem(
-                                "Clear All",
-                                R.drawable.ic_delete,
-                                onClick = {
-                                    menuOpen = false
-                                    confirmingClear = true
-                                },
-                                destructive = true,
-                            )
-                        }
+                    OverflowMenu {
+                        OverflowMenuItem(
+                            if (store.travel) "Switch to Home" else "Switch to Travel",
+                            if (store.travel) R.drawable.ic_home else R.drawable.ic_flight,
+                            onClick = {
+                                // A pending Undo would restore the entry into the other ledger.
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                // The pick belongs to this ledger, and the pager settling elsewhere may not clear it.
+                                showAll()
+                                store.switchMode(calc.currency.name)
+                                    ?.let(Currency::named)
+                                    ?.let(calc::selectCurrency)
+                                scope.launch { listState.scrollToItem(0) }
+                            },
+                        )
+                        OverflowMenuItem("Edit Budget", R.drawable.ic_tune, onClick = { editingCategories = true })
+                        OverflowMenuItem(
+                            "KAST Notifications",
+                            R.drawable.ic_notifications,
+                            onClick = { notificationAccess.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        OverflowMenuItem("Clear All", R.drawable.ic_delete, onClick = { confirmingClear = true }, destructive = true)
                     }
                 },
             )
@@ -348,14 +317,12 @@ fun BudgetScreen(
                 ) {
                     Text("Remaining", style = MaterialTheme.typography.labelLarge)
                     Balance(store.balance, calc)
-                    // Home: this month's budget is what's left plus what was spent this month, as in the weekly breakdown.
-                    // Travel: the whole log is the trip, so it's what's left plus everything spent.
-                    val spent = weeks?.sumOf { it.spent } ?: store.expenses.sumOf { it.cents }
-                    val budget = store.balance + spent
+                    val spent = store.periodSpent(today)
+                    val budget = store.periodBudget(today)
                     if (budget > 0) {
                         SpendBar(spent, budget, Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 8.dp))
                         Text(
-                            "${formatMoney(spent)} of ${formatMoney(budget)} spent ${if (weeks == null) "this trip" else "this month"}",
+                            "${formatMoney(spent)} of ${formatMoney(budget)} spent ${if (store.travel) "this trip" else "this month"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -384,16 +351,7 @@ fun BudgetScreen(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         if (page == 0 && weeks != null) {
-                                            if (pickedWeek != null) {
-                                                val (index, week) = pickedWeek
-                                                WeekSummary(index + 1, week, today, calc, editBudget, picked = true, onClick = { filterWeek = null })
-                                            } else {
-                                                weeks.forEachIndexed { index, week ->
-                                                    // Nothing to list for a week with no spending.
-                                                    val pick = { filterWeek = week.start }.takeIf { week.expenses.isNotEmpty() }
-                                                    WeekSummary(index + 1, week, today, calc, editBudget, onClick = pick)
-                                                }
-                                            }
+                                            WeekBreakdownList(weeks, pickedWeek, today, calc, editBudget, onPick = { filterWeek = it })
                                         } else {
                                             categories?.let { CategoryBreakdownList(it, pickedCategory, calc, editBudget, onPick = { id -> filterCategory = id }) }
                                         }
@@ -520,6 +478,7 @@ private fun ExpenseLog(
         contentPadding = PaddingValues(bottom = 72.dp),
     ) {
         // Scrolls with the log, so an expanded balance card can't push the log off screen.
+        // One item, as LOG_HEADER_ITEMS tells logIndex.
         item(key = "header") {
             Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = header)
         }
@@ -540,8 +499,7 @@ private fun ExpenseLog(
                 }
             }
         }
-        // Keep in step with logIndex.
-        expenses.groupBy { it.day() }.forEach { (day, dayExpenses) ->
+        logDays(expenses).forEach { (day, dayExpenses) ->
             stickyHeader(key = day.toString()) { DayHeader(day, today, dayExpenses.sumOf { it.cents }) }
             items(dayExpenses, key = { it.id }) { expense ->
                 ExpenseRow(
@@ -559,18 +517,20 @@ private fun ExpenseLog(
 
 /** Position of the expense [id] in [ExpenseLog], counting its header and the day headers, or -1. */
 private fun logIndex(expenses: List<Expense>, id: String): Int {
-    var index = 1
-    var day: LocalDate? = null
-    for (expense in expenses) {
-        if (expense.day() != day) {
-            day = expense.day()
-            index++
-        }
-        if (expense.id == id) return index
-        index++
+    var index = LOG_HEADER_ITEMS
+    for (dayExpenses in logDays(expenses).values) {
+        val position = dayExpenses.indexOfFirst { it.id == id }
+        if (position >= 0) return index + 1 + position // after the day header
+        index += 1 + dayExpenses.size
     }
     return -1
 }
+
+/** [ExpenseLog]'s grouping: one sticky header per day, then that day's expenses. */
+private fun logDays(expenses: List<Expense>) = expenses.groupBy { it.day() }
+
+/** Items in [ExpenseLog] before the first day: the header. */
+private const val LOG_HEADER_ITEMS = 1
 
 @Composable
 private fun DayHeader(day: LocalDate, today: LocalDate, total: Long) {
@@ -691,8 +651,8 @@ private fun ExpenseRow(
             },
             trailingContent = {
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("\u2212" + formatMoney(expense.cents), style = MaterialTheme.typography.titleMedium)
-                    LocalAmount(calc.localAmount(expense)?.let { "\u2212$it" })
+                    Text(formatMoney(-expense.cents), style = MaterialTheme.typography.titleMedium)
+                    LocalAmount(calc.localAmount(expense, negate = true))
                 }
             },
         ) {
@@ -750,14 +710,8 @@ private fun WeekSummary(
     }
     val current = today <= week.end
     val left = week.allotment - week.spent
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .pickable(picked, onClick, onLongClick)
-            // Highlighted for this week, else the neutral tile categories use, so weeks don't run together.
-            .breakdownTile(if (current) colors.secondaryContainer else colors.surfaceContainerLow),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    // Highlighted for this week, else the neutral tile categories use, so weeks don't run together.
+    PickableTile(if (current) colors.secondaryContainer else colors.surfaceContainerLow, picked, onClick, onLongClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
             if (current) Text("This week", style = MaterialTheme.typography.labelMedium, color = colors.primary)
@@ -768,8 +722,7 @@ private fun WeekSummary(
             calc.localAmount(week.expenses),
             left,
             when {
-                left < 0 -> "Over by ${formatMoney(-left)}"
-                current -> "${formatMoney(left)} left"
+                left < 0 || current -> leftOrOver(left)
                 else -> "Saved ${formatMoney(left)}"
             },
             if (left < 0) colors.error else if (current) colors.onSurface else colors.primary,
@@ -778,6 +731,38 @@ private fun WeekSummary(
     }
 }
 
+/**
+ * A breakdown tile's tap: a [picked] tile unpicks, any other picks [key] if it [hasExpenses] (nothing to list for one
+ * with no spending), else the tile isn't tappable.
+ */
+private fun <K> pickClick(key: K, picked: Boolean, hasExpenses: Boolean, onPick: (K?) -> Unit): (() -> Unit)? = when {
+    picked -> { { onPick(null) } }
+    hasExpenses -> { { onPick(key) } }
+    else -> null
+}
+
+/**
+ * The balance card's week breakdown. Tapping a week with spending picks its start through [onPick], leaving only
+ * [picked] (indexed, to keep its number) until it is tapped again.
+ */
+@Composable
+private fun WeekBreakdownList(
+    weeks: List<BudgetWeek>,
+    picked: IndexedValue<BudgetWeek>?,
+    today: LocalDate,
+    calc: CalcStore,
+    onLongClick: () -> Unit,
+    onPick: (LocalDate?) -> Unit,
+) {
+    if (picked != null) {
+        val (index, week) = picked
+        WeekSummary(index + 1, week, today, calc, onLongClick, picked = true, onClick = pickClick(week.start, picked = true, hasExpenses = true, onPick = onPick))
+        return
+    }
+    weeks.forEachIndexed { index, week ->
+        WeekSummary(index + 1, week, today, calc, onLongClick, onClick = pickClick(week.start, picked = false, hasExpenses = week.expenses.isNotEmpty(), onPick = onPick))
+    }
+}
 
 /**
  * The balance card's category breakdown: each category (most spent first, ties in saved order), then spending in
@@ -793,12 +778,11 @@ private fun CategoryBreakdownList(
     onPick: (String?) -> Unit,
 ) {
     if (picked != null) {
-        CategorySummary(picked, calc, onLongClick, picked = true, onClick = { onPick(null) })
+        CategorySummary(picked, calc, onLongClick, picked = true, onClick = pickClick(picked.category.id, picked = true, hasExpenses = true, onPick = onPick))
         return
     }
     breakdown.categories.sortedByDescending { it.spent }.forEach { spend ->
-        // Nothing to list for a category with no spending.
-        CategorySummary(spend, calc, onLongClick, onClick = { onPick(spend.category.id) }.takeIf { spend.expenses.isNotEmpty() })
+        CategorySummary(spend, calc, onLongClick, onClick = pickClick(spend.category.id, picked = false, hasExpenses = spend.expenses.isNotEmpty(), onPick = onPick))
     }
     if (breakdown.uncategorized.isNotEmpty()) {
         BreakdownLine(
@@ -830,14 +814,8 @@ private fun CategorySummary(
 ) {
     val colors = MaterialTheme.colorScheme
     val left = spend.left
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .pickable(picked, onClick, onLongClick)
-            // A tile like the current week's, in a neutral tone, so neighboring categories don't run together.
-            .breakdownTile(colors.surfaceContainerLow),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    // A tile like the current week's, in a neutral tone, so neighboring categories don't run together.
+    PickableTile(colors.surfaceContainerLow, picked, onClick, onLongClick) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             InitialBadge(spend.category.name, spend.category.shownIcon, size = 28.dp)
             Text(
@@ -861,7 +839,7 @@ private fun CategorySummary(
                 spend.category.allocated,
                 calc.localAmount(spend.expenses),
                 left,
-                if (spend.over) "Over by ${formatMoney(-left)}" else "${formatMoney(left)} left",
+                leftOrOver(left),
                 if (spend.over) colors.error else colors.onSurface,
                 calc,
             )
@@ -888,16 +866,32 @@ private fun SpendProgress(spent: Long, budget: Long, spentLocal: String?, left: 
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(leftText, style = MaterialTheme.typography.bodyMedium, color = leftColor)
-            // Overspending is money already charged, so no fee comes off it.
-            LocalAmount(calc.localAmount(abs(left), spendable = left >= 0))
+            LocalAmount(calc.localAmount(left, spendable = true, unsigned = true))
         }
     }
 }
 
 /** The rounded tile a breakdown entry sits on, so neighboring entries don't run together. */
 @Composable
-private fun Modifier.breakdownTile(color: Color) =
-    background(color, MaterialTheme.shapes.medium).padding(horizontal = 12.dp, vertical = 10.dp)
+private fun Modifier.breakdownTile(color: Color, horizontal: Dp = 12.dp, vertical: Dp = 10.dp) =
+    background(color, MaterialTheme.shapes.medium).padding(horizontal = horizontal, vertical = vertical)
+
+/** A week or category tile in the balance card's breakdown, [pickable] to filter the log. */
+@Composable
+private fun PickableTile(
+    color: Color,
+    picked: Boolean,
+    onClick: (() -> Unit)?,
+    onLongClick: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // pickable (clip, outline, tap target) must come before breakdownTile's background and padding.
+    Column(
+        Modifier.fillMaxWidth().pickable(picked, onClick, onLongClick).breakdownTile(color),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        content = content,
+    )
+}
 
 /**
  * Lets a breakdown tile be tapped to filter the log by it, or once [picked], to show everything again. Picked shows as
@@ -976,13 +970,13 @@ private fun CategoriesDialog(
     val home = !store.travel
     var payday by rememberSaveable { mutableIntStateOf(store.payday) }
     // As at opening, like the field: a KAST Add while the dialog is open moves the balance, and saving must keep that.
-    val total = rememberSaveable { if (home) store.balance else store.balance + store.expenses.sumOf { it.cents } }
+    val total = rememberSaveable { if (home) store.balance else store.periodBudget() }
     // Without categories, home's balance is focused and selected, since retyping it is the only edit there. With them,
     // the dialog may be opened for a category instead, so it opens without the keyboard.
     val focusTotal = remember { home && store.categories.isEmpty() }
     var totalText by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         val text = if (total >= 0) moneyInputText(total) else ""
-        mutableStateOf(TextFieldValue(text, TextRange(if (focusTotal) 0 else text.length, text.length)))
+        mutableStateOf(openingValue(text, focusTotal))
     }
     val totalFocus = remember { FocusRequester() }
     val drafts = rememberSaveable(saver = categoryDraftsSaver) {
@@ -1101,14 +1095,12 @@ private fun CategoriesDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = totalText,
-                        onValueChange = { if (isMoneyInput(it.text)) totalText = it },
-                        label = { Text(if (home) "Remaining balance" else "Trip total") },
-                        prefix = { Text("$") },
+                    MoneyField(
+                        totalText,
+                        { totalText = it },
+                        label = if (home) "Remaining balance" else "Trip total",
                         isError = overallocated,
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                        imeAction = ImeAction.Next,
                         modifier = Modifier
                             .weight(1f)
                             .focusRequester(totalFocus),
@@ -1173,7 +1165,7 @@ private fun CategoriesDialog(
                                 }
                             } else {
                                 // Selected on opening, so typing replaces it, like the balance.
-                                var amountField by remember { mutableStateOf(TextFieldValue(draft.amount, TextRange(0, draft.amount.length))) }
+                                var amountField by remember { mutableStateOf(openingValue(draft.amount)) }
                                 // Closes once focus settles elsewhere. Not before it first arrives, since the row starts
                                 // unfocused, and not on the brief loss while focus moves between its own fields: the
                                 // effect only sees where focus ends up by the next frame.
@@ -1212,20 +1204,16 @@ private fun CategoriesDialog(
                                         // Under the badge, so the amount lines up under the name. No drag handle: only closed rows
                                         // can be reordered.
                                         Spacer(Modifier.width(40.dp))
-                                        OutlinedTextField(
-                                            value = amountField,
-                                            onValueChange = {
-                                                if (isMoneyInput(it.text)) {
-                                                    amountField = it
-                                                    // Text changes only: the field also reports when it loses focus,
-                                                    // even as its row is deleted, when [i] is another row's.
-                                                    if (it.text != draft.amount) drafts[i] = draft.copy(amount = it.text)
-                                                }
+                                        MoneyField(
+                                            amountField,
+                                            {
+                                                amountField = it
+                                                // Text changes only: the field also reports when it loses focus,
+                                                // even as its row is deleted, when [i] is another row's.
+                                                if (it.text != draft.amount) drafts[i] = draft.copy(amount = it.text)
                                             },
-                                            placeholder = { Text("0") },
-                                            prefix = { Text("$") },
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                                            placeholder = "0",
+                                            imeAction = ImeAction.Done,
                                             keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                                             modifier = Modifier
                                                 .width(128.dp)
@@ -1287,7 +1275,7 @@ private fun CategoriesDialog(
     val pickingIndex = drafts.indexOfFirst { it.id == pickingIconFor }
     if (pickingIndex >= 0) {
         IconPickerDialog(
-            current = CategoryIcon.entries.find { it.name == drafts[pickingIndex].icon },
+            current = CategoryIcon.named(drafts[pickingIndex].icon),
             detected = CategoryIcon.detect(drafts[pickingIndex].name),
             onDismiss = { pickingIconFor = null },
             onPick = { icon ->
@@ -1320,9 +1308,8 @@ private fun CategorySummaryRow(
             Modifier
                 .weight(1f)
                 .clip(MaterialTheme.shapes.medium)
-                .background(colors.surfaceContainerLow)
                 .clickable(onClickLabel = "Edit category", onClick = onEdit)
-                .padding(8.dp),
+                .breakdownTile(colors.surfaceContainerLow, 8.dp, 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1367,10 +1354,42 @@ private fun spendNote(spend: CategorySpend): String? {
     if (spend.spent == 0L) return null
     return "${formatMoney(spend.spent)} spent" + when {
         spend.tracked -> ""
-        spend.over -> ", over by ${formatMoney(-spend.left)}"
-        else -> ", ${formatMoney(spend.left)} left"
+        else -> ", " + leftOrOver(spend.left).replaceFirstChar(Char::lowercase)
     }
 }
+
+/** A dollar amount field: takes only what [isMoneyInput] accepts, so the text always parses with [parseMoney]. */
+@Composable
+private fun MoneyField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String? = null,
+    isError: Boolean = false,
+    imeAction: ImeAction,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { if (isMoneyInput(it.text)) onValueChange(it) },
+        label = if (label != null) { { Text(label) } } else null,
+        placeholder = if (placeholder != null) { { Text(placeholder) } } else null,
+        prefix = { Text("$") },
+        isError = isError,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = imeAction),
+        keyboardActions = keyboardActions,
+        modifier = modifier,
+    )
+}
+
+/** A field's text as it opens: [selected], so typing replaces it, or else with the cursor at the end. */
+private fun openingValue(text: String, selected: Boolean = true) =
+    TextFieldValue(text, TextRange(if (selected) 0 else text.length, text.length))
+
+/** What's [left] of an allowance, or how far over it is once negative. */
+private fun leftOrOver(left: Long) = if (left < 0) "Over by ${formatMoney(-left)}" else "${formatMoney(left)} left"
 
 /** The payday field's width, which the month's dates under it share. */
 private val paydayWidth = 112.dp
@@ -1506,12 +1525,14 @@ private fun ExpenseDialog(
     val initialDescription = expense?.description.orEmpty()
     var description by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         // Selected for retyping only when focused; unfocused, the highlight would just look odd.
-        mutableStateOf(TextFieldValue(initialDescription, TextRange(if (autoFocus) 0 else initialDescription.length, initialDescription.length)))
+        mutableStateOf(openingValue(initialDescription, autoFocus))
     }
-    var amount by rememberSaveable { mutableStateOf(expense?.let { moneyInputText(it.cents) }.orEmpty()) }
+    var amount by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(expense?.let { moneyInputText(it.cents) }.orEmpty()))
+    }
     var category by rememberSaveable { mutableStateOf(expense?.category) }
     val focusRequester = remember { FocusRequester() }
-    val cents = parseMoney(amount)
+    val cents = parseMoney(amount.text)
     val valid = cents != null && cents > 0
 
     fun save() {
@@ -1535,13 +1556,11 @@ private fun ExpenseDialog(
                         .fillMaxWidth()
                         .focusRequester(focusRequester),
                 )
-                OutlinedTextField(
-                    value = amount,
-                    onValueChange = { if (isMoneyInput(it)) amount = it },
-                    label = { Text("Amount") },
-                    prefix = { Text("$") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                MoneyField(
+                    amount,
+                    { amount = it },
+                    label = "Amount",
+                    imeAction = ImeAction.Done,
                     keyboardActions = KeyboardActions(onDone = { save() }),
                     modifier = Modifier.fillMaxWidth(),
                 )

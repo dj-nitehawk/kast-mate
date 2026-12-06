@@ -113,6 +113,11 @@ enum class Currency(
 
     /** Formats an amount for an input field: grouped, without trailing zeros. */
     fun formatInput(amount: Double) = decimalFormat(0, decimals).format(amount)
+
+    companion object {
+        /** The currency saved as [name], or null if it's unknown (renamed or removed), where `valueOf` would throw. */
+        fun named(name: String?): Currency? = entries.find { it.name == name }
+    }
 }
 
 /** KAST card fees. Percentages are in percent, amounts in USD. A [limit] of 0 means no per-withdrawal limit. */
@@ -128,6 +133,9 @@ data class Fees(
 /** Units of the spending currency per US dollar. [visaDay] is Visa's rate date (MM/dd/yyyy), or null if entered by hand. */
 data class Rate(val value: Double, val visaDay: String?, val time: Long) {
     val isFresh get() = System.currentTimeMillis() - time < RATE_MAX_AGE_MS
+
+    /** A fresh Visa rate needs no refresh, automatic or manual. */
+    val isFreshVisa get() = visaDay != null && isFresh
 }
 
 enum class CalcMode { Atm, Purchase }
@@ -151,7 +159,7 @@ class CalcStore(
 ) {
     private val prefs = context.getSharedPreferences("calc", Context.MODE_PRIVATE)
 
-    var currency by mutableStateOf(Currency.entries.find { it.name == prefs.getString(KEY_CURRENCY, null) } ?: Currency.LKR)
+    var currency by mutableStateOf(Currency.named(prefs.getString(KEY_CURRENCY, null)) ?: Currency.LKR)
         private set
 
     /** Amount to spend in [currency], as typed. */
@@ -178,8 +186,12 @@ class CalcStore(
     /** True while a Visa fetch for [currency] is running. */
     val isFetching get() = currency in fetching
 
-    /** Switches currency and resets the amount and ATM bank fee to that currency's defaults. */
+    /**
+     * Switches currency and resets the amount and ATM bank fee to that currency's defaults.
+     * Re-selecting the current currency is a no-op, so it keeps what the user typed.
+     */
     fun selectCurrency(c: Currency) {
+        if (c == currency) return
         currency = c
         amount = c.formatInput(c.defaultAmount.toDouble())
         bankFee = "0"
@@ -216,7 +228,7 @@ class CalcStore(
      */
     fun refreshRate(force: Boolean) {
         val c = currency
-        if (c in fetching || (!force && rate?.let { it.visaDay != null && it.isFresh } == true)) return
+        if (c in fetching || (!force && rate?.isFreshVisa == true)) return
         // Screens refresh on every appearance, so without this a failing Visa endpoint is retried on each tab switch.
         if (!force && System.currentTimeMillis() - (failedAt[c] ?: 0) < FAILED_RETRY_MS) {
             fetchFailed = true
@@ -261,17 +273,22 @@ class CalcStore(
     /**
      * [cents] (USD) in [currency], or null without a rate. Spent amounts convert as is, since the card charge already
      * includes fees. [spendable] marks money not yet spent: the card's currency fee is taken off, so the result is what
-     * it can buy locally.
+     * it can buy locally. [unsigned] drops the sign, for amounts labeled as a deficit ("Over by").
      */
-    fun localAmount(cents: Long, spendable: Boolean): String? {
+    fun localAmount(cents: Long, spendable: Boolean, unsigned: Boolean = false): String? {
         val r = rate?.value ?: return null
         val usd = cents / 100.0
         // A deficit is money already spent, so no fee comes off it.
-        return currency.format(if (spendable && cents > 0) usd / (1 + fees.currencyPct / 100) * r else usd * r)
+        val local = if (spendable && cents > 0) usd / (1 + fees.currencyPct / 100) * r else usd * r
+        return currency.format(if (unsigned) abs(local) else local)
     }
 
-    /** [expense]'s charge in [currency], at the rate recorded with it if that was for [currency], else the current one. */
-    fun localAmount(expense: Expense): String? = localValue(expense)?.let(currency::format)
+    /**
+     * [expense]'s charge in [currency], at the rate recorded with it if that was for [currency], else the current one.
+     * [negate] shows it as money going out.
+     */
+    fun localAmount(expense: Expense, negate: Boolean = false): String? =
+        localValue(expense)?.let { currency.format(if (negate) -it else it) }
 
     /** Total charge of [expenses] in [currency], each at its own rate as in [localAmount]. */
     fun localAmount(expenses: List<Expense>): String? {
@@ -360,9 +377,9 @@ private fun atmCost(amount: Double, bankFee: Double, rate: Double, fees: Fees, c
         }
     }
     val rows = buildList {
-        add("${c.format(amount)} at ${c.formatRate(rate)}" to base)
+        add(conversionRow(c, amount, rate, base))
         if (bankFee > 0) add("ATM bank fee ${c.format(bankFee)} × $n" to bankFeeUsd)
-        add("Currency fee ${percent(fx)}" to fxUsd)
+        add(currencyFeeRow(fx, fxUsd))
         add("ATM fee ${percent(atm)}" to atmUsd)
         add("ATM flat fee ${usd(fees.atmFlat)} × $n" to flatUsd)
     }
@@ -378,8 +395,8 @@ private fun purchaseCost(amount: Double, rate: Double, fees: Fees, c: Currency):
     val total = base + fxUsd + smallFee
     val effective = decimalFormat(c.effectiveRateDecimals, c.effectiveRateDecimals).format(amount / total)
     val rows = buildList {
-        add("${c.format(amount)} at ${c.formatRate(rate)}" to base)
-        add("Currency fee ${percent(fx)}" to fxUsd)
+        add(conversionRow(c, amount, rate, base))
+        add(currencyFeeRow(fx, fxUsd))
         if (smallFee > 0) add("Purchase under $25 fee" to smallFee)
     }
     return Cost(total, "Effective rate: $effective ${c.name} per $1 after fees.", rows = rows)
@@ -448,10 +465,20 @@ fun usd(amount: Double) = formatMoney((amount * 100).roundToLong())
 
 private fun percent(fraction: Double) = decimalFormat(0, 2).format(fraction * 100) + "%"
 
+/** A cost breakdown row: [amount] (local currency) converted at [rate] to [usd]. */
+private fun conversionRow(c: Currency, amount: Double, rate: Double, usd: Double) =
+    "${c.format(amount)} at ${c.formatRate(rate)}" to usd
+
+/** A cost breakdown row: the currency fee [fx] (a fraction), costing [usd]. */
+private fun currencyFeeRow(fx: Double, usd: Double) = "Currency fee ${percent(fx)}" to usd
+
 private val numberInput = Regex("""[\d,]*\.?\d*""")
 
 /** True if [text] is a valid partial number entry (digits, thousands separators, optional dot). */
 fun isNumberInput(text: String) = numberInput.matches(text)
 
-/** Parses text accepted by [isNumberInput], or 0 if it has no digits or is too long for a Double (pasted). */
-fun parseNumber(text: String) = text.replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+/** Parses text accepted by [isNumberInput], or null if it has no digits or is too long for a Double (pasted). */
+fun parseNumberOrNull(text: String) = text.replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() }
+
+/** [parseNumberOrNull], falling back to 0 for live calculation. */
+fun parseNumber(text: String) = parseNumberOrNull(text) ?: 0.0

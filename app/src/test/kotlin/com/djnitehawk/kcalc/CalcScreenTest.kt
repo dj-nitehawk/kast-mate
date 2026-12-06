@@ -230,4 +230,13 @@ class CalcScreenTest : ComposeTest() {
         compose.onNodeWithText("Save").performClick()
         assertEquals(Fees(smallPurchase = 0.25), calc.fees)
     }
+
+    @Test
+    fun feeSettingsRejectOverlongNumber() {
+        show(CalcMode.Purchase)
+        menu("Fee Settings")
+        // Past Double range: saving Infinity would crash the fees JSON write.
+        compose.onNodeWithText("Currency fee %").performTextReplacement("9".repeat(400))
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+    }
 }

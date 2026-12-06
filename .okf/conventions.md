@@ -10,10 +10,11 @@ tags: [conventions]
 - New feature state goes in a `*Store` class backed by its own `SharedPreferences` file; UI goes in a `*Screen`
   composable. A new tab is a new `Tab` enum entry plus a `when` branch in `MainActivity`.
 - Budget money is `Long` cents. Parse with `parseMoney`, format with `formatMoney`, and prefill money fields with
-  `moneyInputText` (`BudgetStore.kt`); calculator
+  `moneyInputText` (`BudgetStore.kt`); Budget money inputs use `MoneyField` (`BudgetScreen.kt`), which gates on
+  `isMoneyInput`; calculator
   values are `Double` formatted via the `Currency` enum and `decimalFormat` helpers (`CalcStore.kt`).
-- Displayed negatives use a true minus sign (U+2212 `−`), not a hyphen: `formatMoney`, `Currency.format` and expense
-  rows. UI tests must assert `"−$5.00"`; a hyphen never matches.
+- Displayed negatives use a true minus sign (U+2212 `−`), not a hyphen. `formatMoney` and `Currency.format` own it,
+  so format a negated value rather than prefixing the sign (expense rows pass `-cents`). UI tests must assert `"−$5.00"`; a hyphen never matches.
 - Number formats use `Locale.US` symbols so input and display do not depend on the phone locale.
 - Expenses stay sorted newest first (`BudgetStore.insert` places by `time`); keep that when adding entries.
 - Network I/O runs in `withContext(Dispatchers.IO)` with plain `HttpURLConnection`; failures return null and the UI
@@ -24,6 +25,7 @@ tags: [conventions]
 - Icons are vector drawables in `app/src/main/res/drawable/`; there is no icon library dependency. They are Material
   Icons filled (`google/material-design-icons`, `src/<group>/<name>/materialicons/24px.svg`), converted by hand; add
   new ones from the same set so the style matches.
-- Top bar ⋮ menus use `OverflowMenu` / `OverflowMenuItem` (`Theme.kt`): leading icon per item, Title Case labels,
-  destructive items last with `destructive = true` after a `HorizontalDivider`.
+- Top bar ⋮ menus use `OverflowMenu` / `OverflowMenuItem` (`Theme.kt`) as the bar's `actions`: `OverflowMenu` owns the
+  ⋮ button (`"Menu"`, which tests open) and its open state, and each item closes the menu before its `onClick`. Leading
+  icon per item, Title Case labels, destructive items last with `destructive = true` after a `HorizontalDivider`.
 - Keep comments short and explain why (e.g. platform quirks), as in `KastImport.kt`.

@@ -46,8 +46,8 @@ class TravelBudgetTest : ComposeTest() {
         budget.switchMode("LKR")
     }
 
-    private fun show() {
-        host = BudgetHost(budget, testCalc())
+    private fun show(calc: CalcStore = testCalc()) {
+        host = BudgetHost(budget, calc)
         compose.setContent { host.Content() }
     }
 
@@ -150,10 +150,12 @@ class TravelBudgetTest : ComposeTest() {
     fun overspentCategoryShowsHowFarOver() {
         budget.updateCategories(listOf(food), 10_000)
         budget.addExpense(15_000, "Feast", null, category = "food")
-        show()
+        show(testCalcWithRate(300.0))
         compose.onNodeWithContentDescription("Show categories").performClick()
         compose.onNodeWithText("Over by $50.00", substring = true).assertExists()
         compose.onNodeWithText("−$50.00", substring = true).assertExists()
+        // Unsigned under "Over by", and no fee comes off money already charged.
+        compose.onNodeWithText("LKR 15,000.00").assertExists()
     }
 
     @Test

@@ -55,6 +55,18 @@ class CalcStoreTest : AppTest() {
         assertEquals(300.0, s.rate!!.value, 0.0)
     }
 
+
+    @Test
+    fun reselectingTheCurrentCurrencyKeepsTheInputs() {
+        val s = storeWithRate()
+        s.updateAmount("5")
+        s.updateBankFee("10")
+        s.selectCurrency(s.currency)
+
+        assertEquals("5", s.amount)
+        assertEquals("10", s.bankFee)
+    }
+
     @Test
     fun inputsPersistAcrossInstances() {
         val s = store()
@@ -364,6 +376,8 @@ class CalcStoreTest : AppTest() {
         assertEquals("LKR 30,000.00", s.localAmount(10_200, spendable = true))
         assertEquals("LKR 30,000.00", s.localAmount(10_000, spendable = false))
         assertEquals("−LKR 30,000.00", s.localAmount(-10_000, spendable = true))
+        assertEquals("LKR 30,000.00", s.localAmount(-10_000, spendable = true, unsigned = true))
+        assertEquals("LKR 30,000.00", s.localAmount(10_200, spendable = true, unsigned = true))
     }
 
     @Test
