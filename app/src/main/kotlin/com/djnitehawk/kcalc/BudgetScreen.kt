@@ -76,6 +76,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -95,6 +96,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -111,6 +113,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
@@ -316,9 +319,26 @@ fun BudgetScreen(
                     if (weeks != null || categories != null) {
                         AnimatedVisibility(showingBreakdown) {
                             Column(Modifier.padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                // Sized to the page in view, so a short page doesn't leave a gap.
-                                HorizontalPager(pager, Modifier.animateContentSize(), verticalAlignment = Alignment.Top) { page ->
-                                    Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                // Sized to the target page, so a short page doesn't leave a gap. While swiping, the
+                                // incoming page is clipped to that height and only grows once the swipe is decided.
+                                val pageHeights = remember { mutableStateMapOf<Int, Int>() }
+                                HorizontalPager(
+                                    pager,
+                                    Modifier
+                                        .animateContentSize()
+                                        .layout { measurable, constraints ->
+                                            val placeable = measurable.measure(constraints)
+                                            val height = pageHeights[pager.targetPage] ?: placeable.height
+                                            layout(placeable.width, constraints.constrainHeight(height)) { placeable.place(0, 0) }
+                                        },
+                                    verticalAlignment = Alignment.Top,
+                                ) { page ->
+                                    Column(
+                                        Modifier
+                                            .onSizeChanged { pageHeights[page] = it.height }
+                                            .padding(horizontal = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
                                         if (page == 0 && weeks != null) {
                                             weeks.forEachIndexed { index, week -> WeekSummary(index + 1, week, today, calc) }
                                         } else {
