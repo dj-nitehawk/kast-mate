@@ -21,7 +21,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -228,13 +227,16 @@ class BudgetScreenTest : ComposeTest() {
         show()
         menu("Edit Budget")
         compose.onNodeWithText("1st").performClick()
-        compose.onNodeWithText("5th").performClick()
+        compose.onNodeWithText("5").performClick()
         compose.onNodeWithText("Cancel").performClick()
         assertEquals(1, budget.payday)
 
         menu("Edit Budget")
         compose.onNodeWithText("1st").performClick()
-        compose.onNodeWithText("5th").performClick()
+        compose.onNodeWithText("5").performClick()
+        compose.onNodeWithText("5th").assertIsDisplayed()
+        val month = budget.budgetMonth(payday = 5)
+        compose.onNodeWithText(dayRange(month.start, month.endInclusive)).assertIsDisplayed()
         compose.onNodeWithText("Save").performClick()
         assertEquals(5, budget.payday)
     }
@@ -251,8 +253,9 @@ class BudgetScreenTest : ComposeTest() {
         show()
         menu("Edit Budget")
         compose.onNodeWithText(ordinal(saved)).performClick()
-        compose.onNodeWithText(ordinal(today.dayOfMonth)).performScrollTo().performClick()
-        compose.onNodeWithText("−$200.00 unallocated", substring = true).assertExists()
+        compose.onNodeWithText("${today.dayOfMonth}").performClick()
+        compose.onNodeWithText("−$200.00 unallocated").assertExists()
+        compose.onNodeWithText("Lower a category", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Save").assertIsEnabled().performClick()
         assertEquals(today.dayOfMonth, budget.payday)
     }
@@ -286,7 +289,8 @@ class BudgetScreenTest : ComposeTest() {
         compose.onNodeWithText("Add Category").performClick()
         compose.onAllNodes(hasSetTextAction())[1].performTextReplacement("Food")
         compose.onAllNodes(hasSetTextAction())[2].performTextReplacement("100")
-        compose.onNodeWithText("−$20.00 unallocated: lower a category or raise the balance").assertExists()
+        compose.onNodeWithText("−$20.00 unallocated").assertExists()
+        compose.onNodeWithText("Lower a category or raise the balance").assertExists()
         compose.onNodeWithText("Save").assertIsNotEnabled()
 
         compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("500")

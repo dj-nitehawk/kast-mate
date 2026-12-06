@@ -55,7 +55,9 @@ listener), add `<boolean name="<id>" value="true" />` to `shared_prefs/kast_prom
 Phone data is the user's real data. Around any live test over adb: back up the app's state first (all of it lives in
 `shared_prefs/`, reachable via `run-as`), clear it so the test starts from a clean slate, and restore the backup when
 testing ends. Kill kCalc's process before clearing or restoring, or its in-memory prefs can be written back over the
-files.
+files. Android restarts the process within a second to rebind `KastListener`, which can load the old prefs before the
+swap, so kill, write, then kill again before launching. To swap in sample data, replace only `budget.xml`: a zeroed
+`kast_listener` `lastPostTime` makes the listener prompt again for KAST notifications still in the shade.
 
 ## README screenshots
 `docs/screenshots/` holds six shots, shown 3×2 in the README: home weeks and categories, travel categories and

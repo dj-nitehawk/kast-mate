@@ -41,6 +41,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,7 +49,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -108,6 +108,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -665,17 +666,17 @@ private fun SpendBar(spent: Long, budget: Long, modifier: Modifier = Modifier) {
     )
 }
 
-/** "Week 1 · Dec 1-8", naming the end's month only when the week crosses into the next one. */
-internal fun weekLabel(number: Int, week: BudgetWeek): String {
-    val end = if (week.end.month == week.start.month) "${week.end.dayOfMonth}" else dayFormat.format(week.end)
-    return "Week $number · ${dayFormat.format(week.start)}-$end"
+/** "Dec 1-8", naming the end's month only when the range crosses into the next one. */
+internal fun dayRange(start: LocalDate, end: LocalDate): String {
+    val endText = if (end.month == start.month) "${end.dayOfMonth}" else dayFormat.format(end)
+    return "${dayFormat.format(start)}-$endText"
 }
 
 /** A week in the balance card's breakdown: just its allowance before it starts, then progress and what's left or saved. */
 @Composable
 private fun WeekSummary(number: Int, week: BudgetWeek, today: LocalDate, calc: CalcStore) {
     val colors = MaterialTheme.colorScheme
-    val label = weekLabel(number, week)
+    val label = "Week $number · ${dayRange(week.start, week.end)}"
     if (week.start > today) {
         BreakdownLine(label, formatMoney(week.allotment), calc.localAmount(week.allotment, spendable = true), tile = true)
         return
@@ -946,9 +947,6 @@ private fun CategoriesDialog(
                         onValueChange = { if (isMoneyInput(it.text)) totalText = it },
                         label = { Text(if (home) "Remaining balance" else "Trip total") },
                         prefix = { Text("$") },
-                        supportingText = {
-                            Text("${formatMoney(pool)} unallocated" + if (overallocated) ": lower a category or raise the ${if (home) "balance" else "total"}" else "")
-                        },
                         isError = overallocated,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
@@ -958,6 +956,29 @@ private fun CategoriesDialog(
                     )
                     // Home only: travel's budget is the whole trip, not a month.
                     if (home) PaydayField(payday, { payday = it }, Modifier.width(112.dp))
+                }
+                // Under both fields rather than as the balance's supporting text, which wraps badly beside the payday.
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val colors = MaterialTheme.colorScheme
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text(
+                            "${formatMoney(pool)} unallocated",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (overallocated) colors.error else colors.onSurfaceVariant,
+                        )
+                        if (home) {
+                            val month = store.budgetMonth(payday = payday)
+                            Text(dayRange(month.start, month.endInclusive), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                    }
+                    if (overallocated) {
+                        Text(
+                            "Lower a category or raise the ${if (home) "balance" else "total"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.error,
+                        )
+                    }
                 }
                 // Inside the dialog's content: requested from outside it, the focus doesn't take in this dialog.
                 LaunchedEffect(Unit) { if (home) totalFocus.requestFocus() }
@@ -1116,11 +1137,15 @@ private fun CategoriesDialog(
     }
 }
 
-/** Home's payday picker in the Edit Budget dialog; see [BudgetStore.budgetMonth]. */
+/**
+ * Home's payday picker in the Edit Budget dialog; see [BudgetStore.budgetMonth]. A month-style grid rather than a list,
+ * so any day is one tap away without scrolling.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PaydayField(day: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
         OutlinedTextField(
             value = ordinal(day),
@@ -1133,14 +1158,37 @@ private fun PaydayField(day: Int, onSelect: (Int) -> Unit, modifier: Modifier = 
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth(),
         )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            (1..31).forEach {
-                DropdownMenuItem(
-                    text = { Text(ordinal(it)) },
-                    onClick = {
-                        onSelect(it)
-                        expanded = false
-                    },
+        // Wider than the field, to fit a week per row.
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, matchAnchorWidth = false) {
+            Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                (1..31).chunked(7).forEach { week ->
+                    Row {
+                        week.forEach {
+                            val selected = it == day
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
+                                    .selectable(selected, role = Role.RadioButton) {
+                                        onSelect(it)
+                                        expanded = false
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("$it", color = if (selected) colors.onSecondaryContainer else colors.onSurface)
+                            }
+                        }
+                    }
+                }
+                Text(
+                    "29th to 31st fall on the last day of shorter months.",
+                    // The grid's width, so the note wraps instead of widening the menu.
+                    Modifier
+                        .width(280.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
                 )
             }
         }
