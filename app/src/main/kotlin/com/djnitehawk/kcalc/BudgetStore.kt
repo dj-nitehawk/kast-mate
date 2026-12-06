@@ -3,6 +3,7 @@ package com.djnitehawk.kcalc
 import android.content.Context
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +17,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
@@ -39,6 +41,9 @@ data class Expense(
 /** The expense's date in the device time zone, which is how the log and the breakdowns group it. */
 fun Expense.day(): LocalDate = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
 
+/** [payday] in [month], moved to the month's last day when the month is shorter. */
+private fun paydayIn(month: YearMonth, payday: Int): LocalDate = month.atDay(minOf(payday, month.lengthOfMonth()))
+
 /**
  * A spending category; [allocated] is its share of the trip total in travel, or of each month's budget at home. [icon] is a [CategoryIcon] name picked by
  * the user, overriding the one detected from [name].
@@ -56,7 +61,7 @@ data class CategorySpend(val category: Category, val spent: Long, val expenses: 
  */
 data class CategoryBreakdown(val categories: List<CategorySpend>, val uncategorized: List<Expense>, val unallocated: Long)
 
-/** One quarter of the month in [BudgetStore.weeklyBreakdown]. [end] is inclusive; [spent] totals [expenses]. */
+/** One quarter of home's [BudgetStore.budgetMonth] in [BudgetStore.weeklyBreakdown]. [end] is inclusive; [spent] totals [expenses]. */
 data class BudgetWeek(val start: LocalDate, val end: LocalDate, val allotment: Long, val spent: Long, val expenses: List<Expense>)
 
 /**
@@ -67,6 +72,10 @@ class BudgetStore private constructor(context: Context) {
     private val prefs = context.getSharedPreferences("budget", Context.MODE_PRIVATE)
 
     var travel by mutableStateOf(prefs.getBoolean(KEY_TRAVEL, false))
+        private set
+
+    /** Home's budget month starts on this day of the month (1 to 31); see [budgetMonth]. Above [expenses]: [load] uses it. */
+    var payday by mutableIntStateOf(prefs.getInt(KEY_HOME_PAYDAY, 1))
         private set
 
     // Home uses the original keys, so data saved before travel mode existed stays home's.
@@ -86,6 +95,11 @@ class BudgetStore private constructor(context: Context) {
     fun updateBalance(cents: Long) {
         balance = cents
         save()
+    }
+
+    fun updatePayday(day: Int) {
+        payday = day
+        prefs.edit().putInt(KEY_HOME_PAYDAY, day).apply()
     }
 
     /** Adds an entry in date order, deducts its amount and returns it. [time] defaults to now. */
@@ -169,17 +183,16 @@ class BudgetStore private constructor(context: Context) {
      * Each category's spending and the unallocated pool, for [categories] and [balance] (the saved ones by default,
      * or a draft being edited). Spending beyond a category's allocation comes out of the pool, so the pool is what's
      * left that no category still has a claim to. Expenses whose category is gone count as uncategorized. Travel counts
-     * the whole trip; home counts only [today]'s month, so its allocations start over each month.
+     * the whole trip; home counts only [today]'s [budgetMonth] for [payday], so its allocations start over each month.
      */
     fun categoryBreakdown(
         categories: List<Category> = this.categories,
         balance: Long = this.balance,
         today: LocalDate = LocalDate.now(),
+        payday: Int = this.payday,
     ): CategoryBreakdown {
-        val month = YearMonth.from(today)
-        val counted = if (travel) expenses else expenses.filter {
-            YearMonth.from(it.day()) == month
-        }
+        val month = budgetMonth(today, payday)
+        val counted = if (travel) expenses else expenses.filter { it.day() in month }
         val byCategory = counted.groupBy { it.category }
         val spends = categories.map { c ->
             val list = byCategory[c.id].orEmpty()
@@ -191,23 +204,23 @@ class BudgetStore private constructor(context: Context) {
     }
 
     /**
-     * Splits this month's budget (remaining balance plus this month's expenses) into 4 whole-day weeks, leftover days
+     * Splits the [budgetMonth]'s budget (remaining balance plus its expenses) into 4 whole-day weeks, leftover days
      * going to the earliest weeks. Each week gets what was left at its start divided by the weeks remaining, so over-
      * or underspending is spread equally over the later weeks.
      */
     fun weeklyBreakdown(today: LocalDate = LocalDate.now()): List<BudgetWeek> {
-        val month = YearMonth.from(today)
-        val days = month.lengthOfMonth()
-        val starts = List(WEEKS) { month.atDay(1 + it * (days / WEEKS) + minOf(it, days % WEEKS)) }
+        val month = budgetMonth(today)
+        val days = ChronoUnit.DAYS.between(month.start, month.endInclusive).toInt() + 1
+        val starts = List(WEEKS) { month.start.plusDays((it * (days / WEEKS) + minOf(it, days % WEEKS)).toLong()) }
         val weekExpenses = List(WEEKS) { mutableListOf<Expense>() }
         expenses.forEach {
             val date = it.day()
-            if (YearMonth.from(date) == month) weekExpenses[starts.indexOfLast { start -> start <= date }] += it
+            if (date in month) weekExpenses[starts.indexOfLast { start -> start <= date }] += it
         }
         val spent = weekExpenses.map { week -> week.sumOf { it.cents } }
         var left = balance + spent.sum()
         return List(WEEKS) { week ->
-            val end = starts.getOrNull(week + 1)?.minusDays(1) ?: month.atEndOfMonth()
+            val end = starts.getOrNull(week + 1)?.minusDays(1) ?: month.endInclusive
             val allotment = left / (WEEKS - week)
             // Past weeks are settled at what they spent. The current and upcoming weeks keep their allotment,
             // and only spending beyond it comes out of the later weeks.
@@ -217,8 +230,17 @@ class BudgetStore private constructor(context: Context) {
     }
 
     /**
-     * Home keeps only this month and the [HOME_LOG_MONTHS] before it; older entries are dropped on the next save. Their
-     * amounts were already taken from the balance, and the budget only uses this month. Travel keeps the whole trip,
+     * Home's budget month holding [today]: from the last [payday] on or before it to the day before the next one.
+     */
+    fun budgetMonth(today: LocalDate = LocalDate.now(), payday: Int = this.payday): ClosedRange<LocalDate> {
+        var month = YearMonth.from(today)
+        if (paydayIn(month, payday) > today) month = month.minusMonths(1)
+        return paydayIn(month, payday)..paydayIn(month.plusMonths(1), payday).minusDays(1)
+    }
+
+    /**
+     * Home keeps only this [budgetMonth] and the [HOME_LOG_MONTHS] before it; older entries are dropped on the next save.
+     * Their amounts were already taken from the balance, and the budget only uses this month. Travel keeps the whole trip,
      * since its total includes every expense.
      */
     private fun load(): List<Expense> {
@@ -230,7 +252,7 @@ class BudgetStore private constructor(context: Context) {
             Expense(o.getString("id"), o.getLong("cents"), o.getString("description"), o.getLong("time"), rate, category)
         }
         if (travel) return all
-        val cutoff = YearMonth.now().minusMonths(HOME_LOG_MONTHS).atDay(1)
+        val cutoff = paydayIn(YearMonth.from(budgetMonth().start).minusMonths(HOME_LOG_MONTHS), payday)
         return all.filter { it.day() >= cutoff }
     }
 
@@ -277,6 +299,7 @@ class BudgetStore private constructor(context: Context) {
         private const val KEY_HOME_CATEGORIES = "homeCategories"
         private const val KEY_HOME_CURRENCY = "homeCurrency"
         private const val KEY_TRAVEL_CURRENCY = "travelCurrency"
+        private const val KEY_HOME_PAYDAY = "homePayday"
         private const val WEEKS = 4
         private const val HOME_LOG_MONTHS = 3L
         private var instance: BudgetStore? = null

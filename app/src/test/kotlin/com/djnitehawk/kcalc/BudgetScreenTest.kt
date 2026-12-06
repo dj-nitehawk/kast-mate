@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -220,6 +221,49 @@ class BudgetScreenTest : ComposeTest() {
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Remaining balance").assertDoesNotExist()
         assertEquals(25_050, budget.balance)
+    }
+
+    @Test
+    fun editBudgetPicksThePayday() {
+        show()
+        menu("Edit Budget")
+        compose.onNodeWithText("1st").performClick()
+        compose.onNodeWithText("5th").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(1, budget.payday)
+
+        menu("Edit Budget")
+        compose.onNodeWithText("1st").performClick()
+        compose.onNodeWithText("5th").performClick()
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(5, budget.payday)
+    }
+
+    @Test
+    fun aPaydayChangeAloneDoesNotBlockSave() {
+        // The saved payday's month holds Food's spending; the picked one starts today and leaves it out, so Food's
+        // unspent allocation claims more than the balance. Like a new month starting, that's not an allocation edit.
+        val today = LocalDate.now()
+        val saved = if (today.dayOfMonth == 1) 2 else 1
+        budget.updatePayday(saved)
+        budget.updateCategories(listOf(Category("food", "Food", 50_000)), 60_000)
+        budget.addExpense(30_000, "Groceries", null, time = millis(budget.budgetMonth(today).start), category = "food")
+        show()
+        menu("Edit Budget")
+        compose.onNodeWithText(ordinal(saved)).performClick()
+        compose.onNodeWithText(ordinal(today.dayOfMonth)).performScrollTo().performClick()
+        compose.onNodeWithText("−$200.00 unallocated", substring = true).assertExists()
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        assertEquals(today.dayOfMonth, budget.payday)
+    }
+
+    @Test
+    fun travelHasNoPayday() {
+        budget.switchMode("LKR")
+        show()
+        menu("Edit Budget")
+        compose.onNodeWithText("Trip total").assertIsDisplayed()
+        compose.onNodeWithText("Payday").assertDoesNotExist()
     }
 
     @Test

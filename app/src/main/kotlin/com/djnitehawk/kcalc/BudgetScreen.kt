@@ -48,7 +48,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -75,6 +80,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -407,8 +413,9 @@ fun BudgetScreen(
         CategoriesDialog(
             store,
             onDismiss = { editingCategories = false },
-            onSave = { categories, totalChange ->
+            onSave = { categories, totalChange, payday ->
                 store.updateCategories(categories, totalChange)
+                if (!store.travel) store.updatePayday(payday)
                 editingCategories = false
             },
         )
@@ -658,11 +665,17 @@ private fun SpendBar(spent: Long, budget: Long, modifier: Modifier = Modifier) {
     )
 }
 
+/** "Week 1 · Dec 1-8", naming the end's month only when the week crosses into the next one. */
+internal fun weekLabel(number: Int, week: BudgetWeek): String {
+    val end = if (week.end.month == week.start.month) "${week.end.dayOfMonth}" else dayFormat.format(week.end)
+    return "Week $number · ${dayFormat.format(week.start)}-$end"
+}
+
 /** A week in the balance card's breakdown: just its allowance before it starts, then progress and what's left or saved. */
 @Composable
 private fun WeekSummary(number: Int, week: BudgetWeek, today: LocalDate, calc: CalcStore) {
     val colors = MaterialTheme.colorScheme
-    val label = "Week $number · ${dayFormat.format(week.start)}-${week.end.dayOfMonth}"
+    val label = weekLabel(number, week)
     if (week.start > today) {
         BreakdownLine(label, formatMoney(week.allotment), calc.localAmount(week.allotment, spendable = true), tile = true)
         return
@@ -843,8 +856,13 @@ private val categoryDraftsSaver = listSaver<SnapshotStateList<CategoryDraft>, St
  * pool. Saving is blocked while categories would claim more than is left.
  */
 @Composable
-private fun CategoriesDialog(store: BudgetStore, onDismiss: () -> Unit, onSave: (categories: List<Category>, totalChange: Long) -> Unit) {
+private fun CategoriesDialog(
+    store: BudgetStore,
+    onDismiss: () -> Unit,
+    onSave: (categories: List<Category>, totalChange: Long, payday: Int) -> Unit,
+) {
     val home = !store.travel
+    var payday by rememberSaveable { mutableIntStateOf(store.payday) }
     // As at opening, like the field: a KAST Add while the dialog is open moves the balance, and saving must keep that.
     val total = rememberSaveable { if (home) store.balance else store.balance + store.expenses.sumOf { it.cents } }
     // Home's balance is focused and selected, since retyping it is the usual edit there.
@@ -890,11 +908,12 @@ private fun CategoriesDialog(store: BudgetStore, onDismiss: () -> Unit, onSave: 
     val newTotal = parseMoney(totalText.text)
     val categories = drafts.map { Category(it.id, it.name.trim(), parseMoney(it.amount) ?: 0, it.icon.ifEmpty { null }) }
     val balance = store.balance + (newTotal ?: total) - total
-    val breakdown = store.categoryBreakdown(categories, balance)
+    val breakdown = store.categoryBreakdown(categories, balance, payday = payday)
     val pool = breakdown.unallocated
-    // Only allocations can block a save. Overspending, or a trip total set below what's spent, can push the pool
-    // negative on its own; that stays savable as long as allocations don't claim any of it or deepen the shortfall.
-    val overallocated = pool < 0 && pool < balance && pool < store.categoryBreakdown().unallocated
+    // Only allocations can block a save. Overspending, a new budget month, or a trip total set below what's spent can
+    // push the pool negative on its own; that stays savable as long as allocations don't claim any of it or deepen the
+    // shortfall. The saved state is measured in the draft payday's month, since moving the payday is like a new month.
+    val overallocated = pool < 0 && pool < balance && pool < store.categoryBreakdown(payday = payday).unallocated
     // Rows added and left empty are dropped on save rather than blocking it.
     val saved = store.categories.map { it.id }.toSet()
     val dropped = drafts.map { it.id !in saved && it.name.isBlank() && it.amount.isBlank() }
@@ -921,21 +940,25 @@ private fun CategoriesDialog(store: BudgetStore, onDismiss: () -> Unit, onSave: 
         title = { Text("Edit Budget") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = totalText,
-                    onValueChange = { if (isMoneyInput(it.text)) totalText = it },
-                    label = { Text(if (home) "Remaining balance" else "Trip total") },
-                    prefix = { Text("$") },
-                    supportingText = {
-                        Text("${formatMoney(pool)} unallocated" + if (overallocated) ": lower a category or raise the ${if (home) "balance" else "total"}" else "")
-                    },
-                    isError = overallocated,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(totalFocus),
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = totalText,
+                        onValueChange = { if (isMoneyInput(it.text)) totalText = it },
+                        label = { Text(if (home) "Remaining balance" else "Trip total") },
+                        prefix = { Text("$") },
+                        supportingText = {
+                            Text("${formatMoney(pool)} unallocated" + if (overallocated) ": lower a category or raise the ${if (home) "balance" else "total"}" else "")
+                        },
+                        isError = overallocated,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(totalFocus),
+                    )
+                    // Home only: travel's budget is the whole trip, not a month.
+                    if (home) PaydayField(payday, { payday = it }, Modifier.width(112.dp))
+                }
                 // Inside the dialog's content: requested from outside it, the focus doesn't take in this dialog.
                 LaunchedEffect(Unit) { if (home) totalFocus.requestFocus() }
                 // Only the categories scroll, so the total and the pool stay in view.
@@ -1052,7 +1075,7 @@ private fun CategoriesDialog(store: BudgetStore, onDismiss: () -> Unit, onSave: 
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (valid) onSave(categories.filterIndexed { i, _ -> !dropped[i] }, newTotal - total) }, enabled = valid) { Text("Save") }
+            TextButton(onClick = { if (valid) onSave(categories.filterIndexed { i, _ -> !dropped[i] }, newTotal - total, payday) }, enabled = valid) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -1091,6 +1114,44 @@ private fun CategoriesDialog(store: BudgetStore, onDismiss: () -> Unit, onSave: 
             },
         )
     }
+}
+
+/** Home's payday picker in the Edit Budget dialog; see [BudgetStore.budgetMonth]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PaydayField(day: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
+        OutlinedTextField(
+            value = ordinal(day),
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text("Payday") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            modifier = Modifier
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth(),
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            (1..31).forEach {
+                DropdownMenuItem(
+                    text = { Text(ordinal(it)) },
+                    onClick = {
+                        onSelect(it)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+internal fun ordinal(day: Int) = "$day" + if (day in 11..13) "th" else when (day % 10) {
+    1 -> "st"
+    2 -> "nd"
+    3 -> "rd"
+    else -> "th"
 }
 
 /**

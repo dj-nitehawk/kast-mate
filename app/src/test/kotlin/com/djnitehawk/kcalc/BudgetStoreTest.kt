@@ -304,4 +304,58 @@ class BudgetStoreTest : AppTest() {
         assertEquals(today.withDayOfMonth(1), weeks.first().start)
         assertEquals(today.withDayOfMonth(today.lengthOfMonth()), weeks.last().end)
     }
+
+    @Test
+    fun budgetMonthRunsFromPaydayToTheDayBeforeTheNext() {
+        fun d(year: Int, month: Int, day: Int) = LocalDate.of(year, month, day)
+        assertEquals(d(2026, 6, 1)..d(2026, 6, 30), store.budgetMonth(d(2026, 6, 10)))
+        assertEquals(d(2026, 5, 25)..d(2026, 6, 24), store.budgetMonth(d(2026, 6, 10), payday = 25))
+        assertEquals(d(2026, 6, 25)..d(2026, 7, 24), store.budgetMonth(d(2026, 6, 25), payday = 25))
+        assertEquals(d(2025, 12, 25)..d(2026, 1, 24), store.budgetMonth(d(2026, 1, 1), payday = 25))
+        // A payday past the month's end falls on its last day.
+        assertEquals(d(2026, 1, 31)..d(2026, 2, 27), store.budgetMonth(d(2026, 2, 10), payday = 31))
+        assertEquals(d(2026, 2, 28)..d(2026, 3, 30), store.budgetMonth(d(2026, 2, 28), payday = 31))
+        assertEquals(d(2026, 3, 30)..d(2026, 4, 29), store.budgetMonth(d(2026, 4, 1), payday = 30))
+    }
+
+    @Test
+    fun weeksAndCategoriesFollowThePayday() {
+        val food = Category("food", "Food", 10_000)
+        store.updateCategories(listOf(food), 0)
+        store.updatePayday(25)
+        val dec = store.addExpense(1_000, "Dec", null, time = millis(LocalDate.of(2026, 12, 30)), category = "food")
+        val nov = store.addExpense(2_000, "Nov", null, time = millis(LocalDate.of(2026, 11, 25)), category = "food")
+        store.addExpense(4_000, "Before", null, time = millis(LocalDate.of(2026, 11, 24)), category = "food")
+        val today = LocalDate.of(2026, 12, 6)
+
+        val weeks = store.weeklyBreakdown(today)
+        // Nov 25 to Dec 24 is 30 days, so the first two weeks get the leftover days.
+        assertEquals(
+            listOf(LocalDate.of(2026, 11, 25), LocalDate.of(2026, 12, 3), LocalDate.of(2026, 12, 11), LocalDate.of(2026, 12, 18)),
+            weeks.map { it.start },
+        )
+        assertEquals(LocalDate.of(2026, 12, 24), weeks.last().end)
+        assertEquals(listOf(listOf(nov), emptyList(), emptyList(), emptyList()), weeks.map { it.expenses })
+        assertEquals(listOf(nov), store.categoryBreakdown(today = today).categories.single().expenses)
+        assertEquals(listOf(dec), store.categoryBreakdown(today = LocalDate.of(2026, 12, 30)).categories.single().expenses)
+        // A draft payday, as the Edit Budget dialog previews it.
+        assertEquals(listOf(6_000L), store.categoryBreakdown(today = LocalDate.of(2026, 11, 24), payday = 1).categories.map { it.spent })
+    }
+
+    @Test
+    fun paydayDefaultsToTheFirstAndIsSaved() {
+        assertEquals(1, store.payday)
+        store.updatePayday(15)
+        assertEquals(15, reloaded().payday)
+    }
+
+    @Test
+    fun homeLoadKeepsThreeBudgetMonthsBeforeThisOne() {
+        store.updatePayday(31) // falls on the last day of shorter months, which the cutoff must follow too
+        val cutoff = generateSequence(store.budgetMonth().start) { store.budgetMonth(it.minusDays(1)).start }.elementAt(3)
+        val kept = store.addExpense(100, "Kept", null, time = millis(cutoff, LocalTime.MIN))
+        store.addExpense(200, "Dropped", null, time = millis(cutoff.minusDays(1), LocalTime.MAX))
+
+        assertEquals(listOf(kept), reloaded().expenses.toList())
+    }
 }

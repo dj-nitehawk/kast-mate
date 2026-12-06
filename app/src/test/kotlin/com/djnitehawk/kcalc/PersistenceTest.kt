@@ -72,6 +72,15 @@ class PersistenceTest : AppTest() {
     }
 
     @Test
+    fun paydayIsSavedUnderHomePayday() {
+        prefs("budget").edit().putInt("homePayday", 25).commit()
+        val store = BudgetStore.get(app)
+        assertEquals(25, store.payday)
+        store.updatePayday(31)
+        assertEquals(31, prefs("budget").getInt("homePayday", 0))
+    }
+
+    @Test
     fun savesHomeExpensesUnderTheOriginalKeys() {
         val store = BudgetStore.get(app)
         store.updateBalance(1_000)

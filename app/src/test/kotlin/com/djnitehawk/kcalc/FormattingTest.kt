@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class FormattingTest {
     @Test
@@ -62,5 +63,21 @@ class FormattingTest {
         assertEquals("1,234.5", decimalFormat(0, 2).format(1_234.5))
         assertEquals("1.00", decimalFormat(2, 2).format(1.0))
         assertEquals("1,235", decimalFormat(0, 0).format(1_234.6))
+    }
+
+    @Test
+    fun ordinalSuffixes() {
+        assertEquals(
+            listOf("1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "31st"),
+            listOf(1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 31).map(::ordinal),
+        )
+    }
+
+    @Test
+    fun weekLabelNamesTheEndMonthOnlyWhenCrossingIntoIt() {
+        fun week(start: LocalDate, end: LocalDate) = BudgetWeek(start, end, 0, 0, emptyList())
+        assertEquals("Week 1 · Dec 1-8", weekLabel(1, week(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 8))))
+        assertEquals("Week 2 · Nov 25-Dec 2", weekLabel(2, week(LocalDate.of(2026, 11, 25), LocalDate.of(2026, 12, 2))))
+        assertEquals("Week 4 · Dec 29-Jan 4", weekLabel(4, week(LocalDate.of(2026, 12, 29), LocalDate.of(2027, 1, 4))))
     }
 }

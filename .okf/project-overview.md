@@ -17,9 +17,10 @@ The user-visible name is **KASTmate** (launcher label, README, release APK name)
 `applicationId` would install a separate app and strand the user's on-phone data.
 
 ## Capabilities
-- **Budget tab**: balance, expense log, and a weekly breakdown (`BudgetStore.weeklyBreakdown`). The month's budget is
-  derived (remaining balance + this month's expenses), not stored. With home categories, the expanded balance card
-  swipes (`HorizontalPager`, page dots) between the weekly and category breakdowns. Amounts also show muted in the calculator's selected
+- **Budget tab**: balance, expense log, and a weekly breakdown (`BudgetStore.weeklyBreakdown`). Home's month runs
+  from the payday set in Edit Budget (default 1st) to the day before the next (`BudgetStore.budgetMonth`). The month's
+  budget is derived (remaining balance + this month's expenses), not stored. With home categories, the expanded balance
+  card swipes (`HorizontalPager`, page dots) between the weekly and category breakdowns. Amounts also show muted in the calculator's selected
   currency via `CalcStore.localAmount`: spent amounts at the plain rate (the card charge already includes fees),
   unspent ones (remaining, budgets, left) with the currency fee taken off to show local spending power. Expense rows
   use the rate recorded with the expense when it matches the selected currency, and weekly spent totals add up those
@@ -31,7 +32,7 @@ The user-visible name is **KASTmate** (launcher label, README, release APK name)
 - **Categories** (⋮ > "Edit Budget" or long-press the balance card): each mode has its own list of user-made categories
   with allocations (reordered by dragging), edited in one dialog together with travel's trip total or home's remaining
   balance. Spent/left are derived from expenses (`BudgetStore.categoryBreakdown`): travel counts the whole trip, home
-  only the current month, so home allocations are monthly and start over each month. The unallocated pool is
+  only the current budget month, so home allocations are monthly and start over each month. The unallocated pool is
   `balance - sum of unspent allocations`, so overspending comes out of the pool. The dialog blocks saves where allocations push
   the pool negative (or deeper, when overspending or a trip total below what's spent already did); without claiming
   allocations, the balance may go negative (owner choice). Clear All keeps categories; travel zeroes their allocations
@@ -75,7 +76,7 @@ existing user data on the phone (no migration layer).
 
 | Prefs file | Owner | Contents |
 | --- | --- | --- |
-| `budget` | `BudgetStore` | `balance` (Long cents), `expenses` (JSON array: `id`, `cents`, `description`, `time`, optional `currency` + `rate` captured from the calculator's cached rate at add time, optional `category` id) and `homeCategories` for home (home `expenses` is pruned: loading keeps only this month and the 3 before it, and the next save drops the rest for good; balance unaffected); `travelBalance` / `travelExpenses` / `travelCategories` (same shapes) for travel. Categories: JSON array in the user-set display order (`id`, `name`, `allocated`, optional `icon` = a `CategoryIcon` entry name, so don't rename entries); `travel` (Boolean, active mode); `homeCurrency` / `travelCurrency` (`Currency` name each mode last used) |
+| `budget` | `BudgetStore` | `balance` (Long cents), `expenses` (JSON array: `id`, `cents`, `description`, `time`, optional `currency` + `rate` captured from the calculator's cached rate at add time, optional `category` id) and `homeCategories` for home (home `expenses` is pruned: loading keeps only this budget month and the 3 before it, and the next save drops the rest for good; balance unaffected); `travelBalance` / `travelExpenses` / `travelCategories` (same shapes) for travel. Categories: JSON array in the user-set display order (`id`, `name`, `allocated`, optional `icon` = a `CategoryIcon` entry name, so don't rename entries); `travel` (Boolean, active mode); `homeCurrency` / `travelCurrency` (`Currency` name each mode last used); `homePayday` (Int day 1 to 31, default 1) |
 | `calc` | `CalcStore` | `currency`, `amount`, `bankFee`, `fees` (JSON), `rate.<CURRENCY>` (JSON: `value`, `visaDay`, `time`) |
 | `kast_prompts` | `KastImport.kt` | Pending prompt ids awaiting Add / Ignore |
 | `kast_listener` | `KastListener` | `lastPostTime` (Long ms) of the newest KAST notification seen |
