@@ -2,8 +2,10 @@ package com.djnitehawk.kcalc
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
@@ -45,8 +48,11 @@ class TravelBudgetTest : ComposeTest() {
         compose.setContent { host.Content() }
     }
 
-    /** The Edit Budget dialog's text fields: the trip total, then each category's name and allocation. */
+    /** The Edit Budget dialog's text fields: the trip total, then the open category's name and allocation. */
     private fun field(index: Int) = compose.onAllNodes(hasSetTextAction())[index]
+
+    /** Opens the category [name] for editing in the Edit Budget dialog. */
+    private fun edit(name: String) = compose.onNodeWithText(name).performClick()
 
     private fun editBudget() {
         menu("Edit Budget")
@@ -147,19 +153,22 @@ class TravelBudgetTest : ComposeTest() {
         editBudget()
         field(0).performTextReplacement("500")
         compose.onNodeWithText("Add Category").performClick()
-        compose.onNodeWithText("Add Category").performClick()
-        compose.onNodeWithText("Add Category").performClick() // left empty, so dropped on save
         field(1).performTextReplacement("Food")
-        field(3).performTextReplacement(" food ")
+        compose.onNodeWithText("Add Category").performClick() // opens the new one, closing Food
+        field(1).performTextReplacement(" food ")
         compose.onNodeWithText("Name already used", substring = true).assertExists()
         compose.onNodeWithText("Save").assertIsNotEnabled()
 
-        field(3).performTextReplacement("")
-        field(4).performTextReplacement("5")
+        field(1).performTextReplacement("")
+        field(2).performTextReplacement("5")
         compose.onNodeWithText("Name needed", substring = true).assertExists()
         compose.onNodeWithText("Save").assertIsNotEnabled()
 
-        field(3).performTextReplacement("Taxi")
+        compose.onNodeWithText("Add Category").performClick() // left empty, so dropped on save
+        compose.onNodeWithText("Name needed").assertExists() // still shown once closed
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        edit("Name needed")
+        field(1).performTextReplacement("Taxi")
         compose.onNodeWithText("Save").assertIsEnabled().performClick()
         assertEquals(listOf("Food" to 0L, "Taxi" to 500L), budget.categories.map { it.name to it.allocated })
     }
@@ -170,7 +179,8 @@ class TravelBudgetTest : ComposeTest() {
         budget.addExpense(1_000, "Lunch", null, category = "food")
         show()
         editBudget()
-        compose.onAllNodesWithContentDescription("Delete category")[0].performClick()
+        edit("Food")
+        compose.onNodeWithContentDescription("Delete category").performClick()
         compose.onNodeWithText("Save").performClick()
 
         assertEquals(listOf(taxi), budget.categories.toList())
@@ -189,6 +199,17 @@ class TravelBudgetTest : ComposeTest() {
         compose.onNodeWithText("$150.00 spent, over by $50.00").assertExists()
         compose.onNodeWithText("$10.00 spent").assertExists()
         compose.onNodeWithText("$50.00 spent, $150.00 left").assertExists()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(1) // just the trip total: categories start closed
+
+        // One open at a time, with its amount ready to retype.
+        edit("Taxi")
+        compose.onNode(hasSetTextAction() and hasText("Taxi")).assertExists()
+        edit("Hotel")
+        compose.onNode(hasSetTextAction() and hasText("Taxi")).assertDoesNotExist()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(3)
+        compose.onNodeWithText("$50.00 spent, $150.00 left").assertExists() // the open one's note stays
+        compose.onNode(hasSetTextAction() and hasText("200.00")).assertIsFocused().performTextInput("90")
+        compose.onNode(hasSetTextAction() and hasText("90")).assertExists() // typing replaced the selected amount
     }
 
     @Test
@@ -200,6 +221,7 @@ class TravelBudgetTest : ComposeTest() {
         compose.onNodeWithText("−$50.00 unallocated", substring = true).assertExists()
         compose.onNodeWithText("Save").assertIsEnabled()
 
+        edit("Food")
         field(2).performTextReplacement("200")
         compose.onNodeWithText("−$100.00 unallocated").assertExists()
         compose.onNodeWithText("Lower a category or raise the total").assertExists()
@@ -266,29 +288,29 @@ class TravelBudgetTest : ComposeTest() {
 
     @Test
     fun draggingPastTheListEdgeScrollsIt() {
-        val many = List(12) { Category("c$it", "Place $it", 0) }
+        val many = List(24) { Category("c$it", "Place $it", 0) }
         budget.updateCategories(many, 10_000)
         show()
         editBudget()
-        fun row(name: String) = compose.onNode(hasSetTextAction() and hasText(name))
+        fun row(name: String) = compose.onNodeWithText(name)
         row("Place 1").assertIsDisplayed()
-        row("Place 7").assertIsNotDisplayed()
+        row("Place 12").assertIsNotDisplayed()
         // The auto-scroll loop runs every frame while a row is held, so step frames by hand until it is let go.
         compose.mainClock.autoAdvance = false
 
         // Holding the first row past the bottom edge scrolls the list down under it.
         hold(compose.onAllNodesWithContentDescription("Drag to reorder")[0], dy = 40f)
-        row("Place 7").assertIsDisplayed()
+        row("Place 12").assertIsDisplayed()
         row("Place 1").assertIsNotDisplayed()
 
         // Holding a row past the top edge scrolls back up.
-        hold(compose.onAllNodesWithContentDescription("Drag to reorder")[4], dy = -40f)
+        hold(compose.onAllNodesWithContentDescription("Drag to reorder")[12], dy = -40f)
         row("Place 1").assertIsDisplayed()
         compose.mainClock.autoAdvance = true
 
         compose.onNodeWithText("Save").performClick()
         assertEquals(many.map { it.id }.toSet(), budget.categories.map { it.id }.toSet())
-        assertTrue(budget.categories.indexOfFirst { it.id == "c0" } > 3) // dragged further than the first screen
+        assertTrue(budget.categories.indexOfFirst { it.id == "c0" } > 8) // dragged further than the first screen
     }
 
     /** Drags [handle] [dy] px per frame for 20 frames, holds it there for 2 s, then lets go. */
@@ -324,6 +346,7 @@ class TravelBudgetTest : ComposeTest() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { host.Content() }
         editBudget()
+        edit("Food")
         field(1).performTextReplacement("Dining")
         field(2).performTextReplacement("150")
 
@@ -338,6 +361,7 @@ class TravelBudgetTest : ComposeTest() {
         budget.updateCategories(listOf(food), 10_000)
         show()
         editBudget()
+        edit("Food")
         field(1).performTextReplacement("Dining")
         compose.onNodeWithText("Cancel").performClick()
         assertEquals(listOf(food), budget.categories.toList())
