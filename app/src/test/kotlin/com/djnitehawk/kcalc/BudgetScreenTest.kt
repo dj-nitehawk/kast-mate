@@ -4,10 +4,14 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.provider.Settings
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
@@ -24,6 +28,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -220,6 +225,17 @@ class BudgetScreenTest : ComposeTest() {
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Remaining balance").assertDoesNotExist()
         assertEquals(25_050, budget.balance)
+    }
+
+
+    @Test
+    fun withCategoriesEditBudgetOpensWithoutFocusingTheBalance() {
+        budget.updateCategories(listOf(Category("food", "Food", 5_000)), 10_000)
+        show()
+        menu("Edit Budget")
+        compose.onNodeWithText("100.00").assertIsNotFocused()
+            // Not selected either, so a tap into it puts the cursor at the end.
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(6)))
     }
 
     @Test

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -207,6 +208,7 @@ class TravelBudgetTest : ComposeTest() {
         edit("Hotel")
         compose.onNode(hasSetTextAction() and hasText("Taxi")).assertDoesNotExist()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(3)
+        compose.onAllNodesWithContentDescription("Drag to reorder").assertCountEquals(2) // only closed rows move
         compose.onNodeWithText("$50.00 spent, $150.00 left").assertExists() // the open one's note stays
         compose.onNode(hasSetTextAction() and hasText("200.00")).assertIsFocused().performTextInput("90")
         compose.onNode(hasSetTextAction() and hasText("90")).assertExists() // typing replaced the selected amount
@@ -365,6 +367,32 @@ class TravelBudgetTest : ComposeTest() {
         field(1).performTextReplacement("Dining")
         compose.onNodeWithText("Cancel").performClick()
         assertEquals(listOf(food), budget.categories.toList())
+    }
+
+
+    @Test
+    fun anOpenCategoryClosesWhenFocusMovesOn() {
+        budget.updateCategories(listOf(food, taxi), 50_000)
+        show()
+        editBudget()
+        fun fields() = compose.onAllNodes(hasSetTextAction())
+
+        edit("Food")
+        field(2).performTextReplacement("150")
+        field(2).performImeAction() // Done
+        fields().assertCountEquals(1)
+        compose.onNodeWithText("$150.00").assertExists() // the edit stays
+
+        edit("Food")
+        field(0).performClick() // the trip total
+        fields().assertCountEquals(1)
+
+        edit("Food")
+        compose.onNodeWithText("unallocated", substring = true).performClick() // empty space
+        fields().assertCountEquals(1)
+
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(15_000, budget.categories.first { it.id == "food" }.allocated)
     }
 
     @Test

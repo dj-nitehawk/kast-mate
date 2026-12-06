@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +30,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -98,6 +101,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -106,6 +110,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -866,10 +871,12 @@ private fun CategoriesDialog(
     var payday by rememberSaveable { mutableIntStateOf(store.payday) }
     // As at opening, like the field: a KAST Add while the dialog is open moves the balance, and saving must keep that.
     val total = rememberSaveable { if (home) store.balance else store.balance + store.expenses.sumOf { it.cents } }
-    // Home's balance is focused and selected, since retyping it is the usual edit there.
+    // Without categories, home's balance is focused and selected, since retyping it is the only edit there. With them,
+    // the dialog may be opened for a category instead, so it opens without the keyboard.
+    val focusTotal = remember { home && store.categories.isEmpty() }
     var totalText by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         val text = if (total >= 0) BigDecimal.valueOf(total, 2).toPlainString() else ""
-        mutableStateOf(TextFieldValue(text, TextRange(if (home) 0 else text.length, text.length)))
+        mutableStateOf(TextFieldValue(text, TextRange(if (focusTotal) 0 else text.length, text.length)))
     }
     val totalFocus = remember { FocusRequester() }
     val drafts = rememberSaveable(saver = categoryDraftsSaver) {
@@ -909,13 +916,13 @@ private fun CategoriesDialog(
         }
     }
 
+    // Narrow, so the category's tile gets the room, with the dots pushed to the right edge, in line with the payday
+    // field's border. The glyph's dots end 7dp inside its 24dp box, so centered in 16dp they'd end 3dp short.
     @Composable
     fun DragHandle(id: String) {
         Box(
             Modifier
-                .size(40.dp)
-                // Its own node, not merged into a compact row's, so it can be found and grabbed on its own.
-                .semantics(mergeDescendants = true) {}
+                .size(width = 16.dp, height = 40.dp)
                 .pointerInput(id) {
                     detectVerticalDragGestures(
                         onDragStart = {
@@ -936,6 +943,10 @@ private fun CategoriesDialog(
             Icon(
                 painterResource(R.drawable.ic_drag_indicator),
                 contentDescription = "Drag to reorder",
+                // Full size, overflowing the narrow box rather than shrunk into it.
+                Modifier
+                    .offset(x = 3.dp)
+                    .requiredSize(24.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -975,7 +986,14 @@ private fun CategoriesDialog(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         title = { Text("Edit Budget") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The dialog's own window, so read here rather than in the caller's.
+            val focusManager = LocalFocusManager.current
+            Column(
+                // Taps on empty space drop focus, closing the open category and the keyboard; Compose keeps focus
+                // otherwise. Fields and rows handle their own taps first.
+                Modifier.pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = totalText,
@@ -990,12 +1008,13 @@ private fun CategoriesDialog(
                             .focusRequester(totalFocus),
                     )
                     // Home only: travel's budget is the whole trip, not a month.
-                    if (home) PaydayField(payday, { payday = it }, Modifier.width(112.dp))
+                    if (home) PaydayField(payday, { payday = it }, Modifier.width(paydayWidth))
                 }
                 // Under both fields rather than as the balance's supporting text, which wraps badly beside the payday.
-                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val colors = MaterialTheme.colorScheme
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    // Spaced like the fields above, so the month's dates sit centered under the payday.
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             "${formatMoney(pool)} unallocated",
                             Modifier.weight(1f),
@@ -1004,7 +1023,13 @@ private fun CategoriesDialog(
                         )
                         if (home) {
                             val month = store.budgetMonth(payday = payday)
-                            Text(dayRange(month.start, month.endInclusive), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            Text(
+                                dayRange(month.start, month.endInclusive),
+                                Modifier.width(paydayWidth),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
                         }
                     }
                     if (overallocated) {
@@ -1016,7 +1041,9 @@ private fun CategoriesDialog(
                     }
                 }
                 // Inside the dialog's content: requested from outside it, the focus doesn't take in this dialog.
-                LaunchedEffect(Unit) { if (home) totalFocus.requestFocus() }
+                LaunchedEffect(Unit) { if (focusTotal) totalFocus.requestFocus() }
+                // Sets the categories apart from the total and payday above.
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 // Only the categories scroll, so the total and the pool stay in view.
                 Column(
                     Modifier
@@ -1041,8 +1068,19 @@ private fun CategoriesDialog(
                             } else {
                                 // Selected on opening, so typing replaces it, like the balance.
                                 var amountField by remember { mutableStateOf(TextFieldValue(draft.amount, TextRange(0, draft.amount.length))) }
+                                // Closes once focus settles elsewhere. Not before it first arrives, since the row starts
+                                // unfocused, and not on the brief loss while focus moves between its own fields: the
+                                // effect only sees where focus ends up by the next frame.
+                                var rowFocused by remember { mutableStateOf(false) }
+                                val hadFocus = remember { booleanArrayOf(false) }
+                                LaunchedEffect(rowFocused) {
+                                    if (rowFocused) hadFocus[0] = true else if (hadFocus[0] && editingId == draft.id) editingId = null
+                                }
                                 // Two lines, so the name keeps a usable width beside the icon and delete button.
-                                Column(rowModifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(
+                                    rowModifier.onFocusChanged { rowFocused = it.hasFocus },
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         InitialBadge(draft.name, spend.category.shownIcon, modifier = badgeModifier)
                                         OutlinedTextField(
@@ -1065,8 +1103,9 @@ private fun CategoriesDialog(
                                         }
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        // Under the badge, so the amount lines up under the name.
-                                        DragHandle(draft.id)
+                                        // Under the badge, so the amount lines up under the name. No drag handle: only closed rows
+                                        // can be reordered.
+                                        Spacer(Modifier.width(40.dp))
                                         OutlinedTextField(
                                             value = amountField,
                                             onValueChange = {
@@ -1080,7 +1119,8 @@ private fun CategoriesDialog(
                                             placeholder = { Text("0") },
                                             prefix = { Text("$") },
                                             singleLine = true,
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                                            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                                             modifier = Modifier
                                                 .width(128.dp)
                                                 .then(if (editName) Modifier else Modifier.focusRequester(editFocus)),
@@ -1167,31 +1207,46 @@ private fun CategorySummaryRow(
     handle: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        modifier
-            .clip(MaterialTheme.shapes.small)
-            .clickable(onClickLabel = "Edit category", onClick = onEdit),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        InitialBadge(name, spend.category.shownIcon, modifier = badgeModifier)
-        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    name.ifBlank { "Name" },
-                    Modifier.weight(1f),
-                    color = if (name.isBlank()) colors.onSurfaceVariant else colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(formatMoney(spend.category.allocated))
-            }
-            (error ?: spendNote(spend))?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (error != null || spend.over) colors.error else colors.onSurfaceVariant,
-                )
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // A tile, like the balance card's categories, so neighboring rows don't run together. The handle stays
+        // outside it, in line with the payday field.
+        Row(
+            Modifier
+                .weight(1f)
+                .clip(MaterialTheme.shapes.medium)
+                .background(colors.surfaceContainerLow)
+                .clickable(onClickLabel = "Edit category", onClick = onEdit)
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            InitialBadge(name, spend.category.shownIcon, modifier = badgeModifier)
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        name.ifBlank { "Name" },
+                        Modifier.weight(1f),
+                        color = if (name.isBlank()) colors.onSurfaceVariant else colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(formatMoney(spend.category.allocated))
+                }
+                if (error != null) {
+                    Text(error, style = MaterialTheme.typography.bodySmall, color = colors.error)
+                } else {
+                    spendNote(spend)?.let {
+                        // Right-aligned under the allocation it's measured against, and fainter than the usual muted
+                        // text so the name and amount lead. Overspending keeps its full error color.
+                        Text(
+                            it,
+                            Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (spend.over) colors.error else colors.onSurfaceVariant.copy(alpha = 0.7f),
+                            textAlign = TextAlign.End,
+                        )
+                    }
+                }
             }
         }
         handle()
@@ -1212,6 +1267,9 @@ private fun spendNote(spend: CategorySpend): String? {
 }
 
 private val CategorySpend.over get() = left < 0 && category.allocated > 0
+
+/** The payday field's width, which the month's dates under it share. */
+private val paydayWidth = 112.dp
 
 /**
  * Home's payday picker in the Edit Budget dialog; see [BudgetStore.budgetMonth]. A month-style grid rather than a list,
