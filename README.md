@@ -34,11 +34,12 @@ The app has three tabs: **Budget**, **Card** and **ATM**.
 
 ### Budget
 
-- Long press the balance card (or ⋮ > **Edit Budget**) to set your balance. You can also split it into monthly
-  categories like Groceries, Transport and Fun; each starts fresh on the 1st. Then log spending with **+**.
+- Long press the balance card (or ⋮ > **Edit Budget**) to set your balance and payday. Your budget month runs from
+  one payday to the day before the next (the 1st by default). You can also split it into monthly categories like
+  Groceries, Transport and Fun; each starts fresh on payday. Then log spending with **+**.
 - Tap an expense to edit it. Swipe it away to delete it, and tap **Undo** if that was a mistake.
 - Tap the balance card to see this month's spending week by week. With categories, swipe it sideways to see spent
-  and left for each one.
+  and left for each one. Tap a week or category to list only its expenses, and tap it again to see them all.
 
 ### Travel budget
 
