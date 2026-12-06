@@ -216,14 +216,22 @@ class BudgetStore private constructor(context: Context) {
         }
     }
 
+    /**
+     * Home keeps only this month and the [HOME_LOG_MONTHS] before it; older entries are dropped on the next save. Their
+     * amounts were already taken from the balance, and the budget only uses this month. Travel keeps the whole trip,
+     * since its total includes every expense.
+     */
     private fun load(): List<Expense> {
         val json = JSONArray(prefs.getString(expensesKey, null) ?: return emptyList())
-        return List(json.length()) {
+        val all = List(json.length()) {
             val o = json.getJSONObject(it)
             val rate = if (o.has("rate")) ExpenseRate(o.getString("currency"), o.getDouble("rate")) else null
             val category = if (o.has("category")) o.getString("category") else null
             Expense(o.getString("id"), o.getLong("cents"), o.getString("description"), o.getLong("time"), rate, category)
         }
+        if (travel) return all
+        val cutoff = YearMonth.now().minusMonths(HOME_LOG_MONTHS).atDay(1)
+        return all.filter { it.day() >= cutoff }
     }
 
     private fun loadCategories(): List<Category> {
@@ -270,6 +278,7 @@ class BudgetStore private constructor(context: Context) {
         private const val KEY_HOME_CURRENCY = "homeCurrency"
         private const val KEY_TRAVEL_CURRENCY = "travelCurrency"
         private const val WEEKS = 4
+        private const val HOME_LOG_MONTHS = 3L
         private var instance: BudgetStore? = null
 
         /** Shared instance, so expenses added from notification actions show up in the open UI. */

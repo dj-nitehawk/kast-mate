@@ -75,7 +75,7 @@ existing user data on the phone (no migration layer).
 
 | Prefs file | Owner | Contents |
 | --- | --- | --- |
-| `budget` | `BudgetStore` | `balance` (Long cents), `expenses` (JSON array: `id`, `cents`, `description`, `time`, optional `currency` + `rate` captured from the calculator's cached rate at add time, optional `category` id) and `homeCategories` for home; `travelBalance` / `travelExpenses` / `travelCategories` (same shapes) for travel. Categories: JSON array in the user-set display order (`id`, `name`, `allocated`, optional `icon` = a `CategoryIcon` entry name, so don't rename entries); `travel` (Boolean, active mode); `homeCurrency` / `travelCurrency` (`Currency` name each mode last used) |
+| `budget` | `BudgetStore` | `balance` (Long cents), `expenses` (JSON array: `id`, `cents`, `description`, `time`, optional `currency` + `rate` captured from the calculator's cached rate at add time, optional `category` id) and `homeCategories` for home (home `expenses` is pruned: loading keeps only this month and the 3 before it, and the next save drops the rest for good; balance unaffected); `travelBalance` / `travelExpenses` / `travelCategories` (same shapes) for travel. Categories: JSON array in the user-set display order (`id`, `name`, `allocated`, optional `icon` = a `CategoryIcon` entry name, so don't rename entries); `travel` (Boolean, active mode); `homeCurrency` / `travelCurrency` (`Currency` name each mode last used) |
 | `calc` | `CalcStore` | `currency`, `amount`, `bankFee`, `fees` (JSON), `rate.<CURRENCY>` (JSON: `value`, `visaDay`, `time`) |
 | `kast_prompts` | `KastImport.kt` | Pending prompt ids awaiting Add / Ignore |
 | `kast_listener` | `KastListener` | `lastPostTime` (Long ms) of the newest KAST notification seen |

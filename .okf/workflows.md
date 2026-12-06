@@ -37,6 +37,8 @@ Tests live in `app/src/test/kotlin/com/djnitehawk/kcalc/` and run on Robolectric
   `CalcStore.failedAt`, `KastListener.connected`) before every test; add any new prefs file or static state there.
 - Tests must never call Visa: build `CalcStore` with `testCalc`'s fake fetcher. `MainActivityTest` gets the real
   fetcher, so it caches a fresh rate first.
+- Home expenses that must survive a reload (`reloaded()`, `switchMode`, prefs written directly) need recent times
+  (`recent + n`), since loading drops months before the last 3.
 - Reading plain (non-semantics) state right after a UI action may need `compose.waitForIdle()`: effects run a frame
   later.
 

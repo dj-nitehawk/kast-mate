@@ -7,6 +7,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.LocalTime
 
 class BudgetStoreTest : AppTest() {
     private val store get() = BudgetStore.get(app)
@@ -26,13 +27,13 @@ class BudgetStoreTest : AppTest() {
     fun addExpenseDeductsKeepsNewestFirstAndPersists() {
         store.updateBalance(10_000)
         val rate = ExpenseRate("LKR", 300.0)
-        val middle = store.addExpense(200, "Middle", rate, time = 2_000)
-        val newest = store.addExpense(300, "Newest", null, time = 3_000, category = "c1")
-        val oldest = store.addExpense(100, "Oldest", null, time = 1_000)
+        val middle = store.addExpense(200, "Middle", rate, time = recent + 2_000)
+        val newest = store.addExpense(300, "Newest", null, time = recent + 3_000, category = "c1")
+        val oldest = store.addExpense(100, "Oldest", null, time = recent + 1_000)
 
         assertEquals(listOf(newest, middle, oldest), store.expenses)
         assertEquals(9_400, store.balance)
-        assertEquals(Expense(middle.id, 200, "Middle", 2_000, rate), middle)
+        assertEquals(Expense(middle.id, 200, "Middle", recent + 2_000, rate), middle)
         assertEquals("c1", newest.category)
         assertEquals(listOf(newest, middle, oldest), reloaded().expenses.toList())
         assertEquals(9_400, reloaded().balance)
@@ -55,8 +56,8 @@ class BudgetStoreTest : AppTest() {
     @Test
     fun deleteExpenseRefundsAndRestoreUndoesIt() {
         store.updateBalance(1_000)
-        val a = store.addExpense(100, "A", null, time = 1_000)
-        val b = store.addExpense(200, "B", null, time = 2_000)
+        val a = store.addExpense(100, "A", null, time = recent + 1_000)
+        val b = store.addExpense(200, "B", null, time = recent + 2_000)
 
         assertTrue(store.deleteExpense(a))
         assertEquals(listOf(b), store.expenses)
@@ -68,6 +69,20 @@ class BudgetStoreTest : AppTest() {
         assertEquals(listOf(b, a), store.expenses)
         assertEquals(700, store.balance)
         assertEquals(listOf(b, a), reloaded().expenses.toList())
+    }
+
+    @Test
+    fun homeLoadKeepsOnlyThisMonthAndTheThreeBefore() {
+        val cutoff = LocalDate.now().withDayOfMonth(1).minusMonths(3)
+        val kept = store.addExpense(100, "Kept", null, time = millis(cutoff, LocalTime.MIN))
+        store.addExpense(200, "Dropped", null, time = millis(cutoff.minusDays(1), LocalTime.MAX))
+
+        assertEquals(listOf(kept), reloaded().expenses.toList())
+        assertEquals(-300, store.balance) // already deducted, so dropping doesn't refund
+
+        store.switchMode("LKR")
+        val trip = store.addExpense(300, "Old trip", null, time = 1_000)
+        assertEquals(listOf(trip), reloaded().expenses.toList()) // travel keeps the whole trip
     }
 
     @Test
@@ -92,7 +107,7 @@ class BudgetStoreTest : AppTest() {
     @Test
     fun switchModeSwapsLedgersAndRemembersEachModesCurrency() {
         store.updateBalance(5_000)
-        val home = store.addExpense(100, "Home", null, time = 1_000)
+        val home = store.addExpense(100, "Home", null, time = recent)
         assertFalse(store.travel)
 
         assertNull(store.switchMode("LKR")) // travel has no currency yet

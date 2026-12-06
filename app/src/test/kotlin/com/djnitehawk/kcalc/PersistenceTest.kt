@@ -21,8 +21,8 @@ class PersistenceTest : AppTest() {
             .putLong("balance", 12_345)
             .putString(
                 "expenses",
-                """[{"id":"b","cents":250,"description":"With rate","time":2000,"currency":"LKR","rate":301.5},""" +
-                    """{"id":"a","cents":100,"description":"Old entry","time":1000}]""",
+                """[{"id":"b","cents":250,"description":"With rate","time":${recent + 2_000},"currency":"LKR","rate":301.5},""" +
+                    """{"id":"a","cents":100,"description":"Old entry","time":${recent + 1_000}}]""",
             )
             .putLong("travelBalance", 50_000)
             .putString("travelExpenses", """[{"id":"t","cents":700,"description":"Taxi","time":3000,"category":"c1"}]""")
@@ -33,7 +33,7 @@ class PersistenceTest : AppTest() {
         assertFalse(store.travel)
         assertEquals(12_345, store.balance)
         assertEquals(
-            listOf(Expense("b", 250, "With rate", 2_000, ExpenseRate("LKR", 301.5)), Expense("a", 100, "Old entry", 1_000)),
+            listOf(Expense("b", 250, "With rate", recent + 2_000, ExpenseRate("LKR", 301.5)), Expense("a", 100, "Old entry", recent + 1_000)),
             store.expenses.toList(),
         )
         assertTrue(store.categories.isEmpty()) // travel's stay travel's
@@ -47,13 +47,13 @@ class PersistenceTest : AppTest() {
     @Test
     fun loadsHomeCategories() {
         prefs("budget").edit()
-            .putString("expenses", """[{"id":"a","cents":100,"description":"Lunch","time":1000,"category":"c1"}]""")
+            .putString("expenses", """[{"id":"a","cents":100,"description":"Lunch","time":$recent,"category":"c1"}]""")
             .putString("homeCategories", """[{"id":"c1","name":"Food","allocated":20000,"icon":"Pizza"},{"id":"c2","name":"Fun","allocated":0}]""")
             .putString("travelCategories", """[{"id":"t1","name":"Taxi","allocated":500}]""")
             .commit()
 
         val store = BudgetStore.get(app)
-        assertEquals(listOf(Expense("a", 100, "Lunch", 1_000, category = "c1")), store.expenses.toList())
+        assertEquals(listOf(Expense("a", 100, "Lunch", recent, category = "c1")), store.expenses.toList())
         assertEquals(listOf(Category("c1", "Food", 20_000, "Pizza"), Category("c2", "Fun", 0)), store.categories.toList())
 
         store.switchMode("LKR")

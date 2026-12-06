@@ -33,6 +33,9 @@ abstract class AppTest {
 fun millis(date: LocalDate, time: LocalTime = LocalTime.NOON): Long =
     date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
+/** A time from this run, so home expenses at [recent] + n ms survive reloads, which drop those before the last few months. */
+val recent = System.currentTimeMillis()
+
 /** A Visa rate fetched just now, so the stores won't try to fetch again. */
 fun freshRate(value: Double) = Rate(value, "12/01/2026", System.currentTimeMillis())
 
