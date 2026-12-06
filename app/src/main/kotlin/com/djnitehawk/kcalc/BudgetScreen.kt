@@ -257,7 +257,8 @@ fun BudgetScreen(
             }
         }
         ExpenseLog(
-            store,
+            store.categories,
+            empty = store.expenses.isEmpty(),
             pickedWeek?.value?.expenses ?: pickedCategory?.expenses ?: store.expenses,
             calc,
             listState,
@@ -397,8 +398,7 @@ fun BudgetScreen(
             store,
             onDismiss = { editingCategories = false },
             onSave = { categories, totalChange, payday ->
-                store.updateCategories(categories, totalChange)
-                if (!store.travel) store.updatePayday(payday)
+                store.updateCategories(categories, totalChange, payday)
                 editingCategories = false
             },
         )
@@ -429,7 +429,8 @@ fun BudgetScreen(
 
 @Composable
 private fun ExpenseLog(
-    store: BudgetStore,
+    categories: List<Category>,
+    empty: Boolean,
     expenses: List<Expense>,
     calc: CalcStore,
     listState: LazyListState,
@@ -439,7 +440,7 @@ private fun ExpenseLog(
     header: @Composable ColumnScope.() -> Unit,
 ) {
     val today = LocalDate.now()
-    val categoriesById = store.categories.associateBy { it.id }
+    val categoriesById = categories.associateBy { it.id }
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxWidth(),
@@ -451,7 +452,7 @@ private fun ExpenseLog(
         item(key = "header") {
             Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = header)
         }
-        if (store.expenses.isEmpty()) {
+        if (empty) {
             item {
                 Column(
                     Modifier.fillParentMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),

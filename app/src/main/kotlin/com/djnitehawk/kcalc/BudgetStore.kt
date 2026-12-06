@@ -87,6 +87,7 @@ class BudgetStore private constructor(context: Context) {
     private val balanceKey get() = if (travel) KEY_TRAVEL_BALANCE else KEY_BALANCE
     private val expensesKey get() = if (travel) KEY_TRAVEL_EXPENSES else KEY_EXPENSES
     private val categoriesKey get() = if (travel) KEY_TRAVEL_CATEGORIES else KEY_HOME_CATEGORIES
+    private val currencyKey get() = if (travel) KEY_TRAVEL_CURRENCY else KEY_HOME_CURRENCY
 
     var balance by mutableLongStateOf(prefs.getLong(balanceKey, 0))
         private set
@@ -148,7 +149,7 @@ class BudgetStore private constructor(context: Context) {
      * last used in the new mode, or null if there is none yet.
      */
     fun switchMode(currency: String): String? {
-        val leaving = if (travel) KEY_TRAVEL_CURRENCY else KEY_HOME_CURRENCY
+        val leaving = currencyKey
         travel = !travel
         balance = prefs.getLong(balanceKey, 0)
         expenses.clear()
@@ -156,14 +157,14 @@ class BudgetStore private constructor(context: Context) {
         categories.clear()
         categories.addAll(loadCategories())
         prefs.edit().putBoolean(KEY_TRAVEL, travel).putString(leaving, currency).apply()
-        return prefs.getString(if (travel) KEY_TRAVEL_CURRENCY else KEY_HOME_CURRENCY, null)
+        return prefs.getString(currencyKey, null)
     }
 
     /**
      * Replaces the active ledger's categories and moves the balance by [totalChange]. Expenses in removed categories
-     * become uncategorized.
+     * become uncategorized. [payday] applies only at home; travel has no payday.
      */
-    fun updateCategories(categories: List<Category>, totalChange: Long) {
+    fun updateCategories(categories: List<Category>, totalChange: Long, payday: Int = this.payday) {
         this.categories.clear()
         this.categories.addAll(categories)
         val ids = categories.mapTo(HashSet()) { it.id }
@@ -171,6 +172,7 @@ class BudgetStore private constructor(context: Context) {
         balance += totalChange
         save()
         saveCategories()
+        if (!travel && payday != this.payday) updatePayday(payday)
     }
 
     /** Removes all entries of the active ledger and resets its balance to zero. */

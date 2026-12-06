@@ -405,6 +405,17 @@ class BudgetStoreTest : AppTest() {
         assertEquals(15, reloaded().payday)
     }
 
+
+    @Test
+    fun updateCategoriesSetsThePaydayOnlyAtHome() {
+        store.updateCategories(emptyList(), 0, payday = 15)
+        assertEquals(15, store.payday)
+        store.switchMode("LKR")
+        store.updateCategories(emptyList(), 0, payday = 20)
+        assertEquals(15, store.payday)
+        assertEquals(15, reloaded().payday)
+    }
+
     @Test
     fun homeLoadKeepsThreeBudgetMonthsBeforeThisOne() {
         store.updatePayday(31) // falls on the last day of shorter months, which the cutoff must follow too
