@@ -31,6 +31,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.LocalDate
 
 /** Travel mode: the trip card with its category breakdown, the Edit Budget dialog, and category picking. */
 class TravelBudgetTest : ComposeTest() {
@@ -59,6 +60,13 @@ class TravelBudgetTest : ComposeTest() {
     private fun editBudget() {
         menu("Edit Budget")
         compose.onNodeWithText("Trip total").assertIsDisplayed()
+    }
+
+    @Test
+    fun showsNoDateInTheTitleBar() {
+        show()
+        compose.onNodeWithText("Travel Budget").assertIsDisplayed()
+        compose.onNodeWithText(dateLabel(LocalDate.now())).assertDoesNotExist()
     }
 
     @Test

@@ -257,60 +257,67 @@ fun BudgetScreen(
     }
 
     Column(modifier) {
-        TopAppBar(
-            title = { Text(if (store.travel) "Travel Budget" else "Budget") },
-            actions = {
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "Menu")
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            TopAppBar(
+                title = { Text(if (store.travel) "Travel Budget" else "Budget") },
+                actions = {
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "Menu")
+                        }
+                        OverflowMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            OverflowMenuItem(
+                                if (store.travel) "Switch to Home" else "Switch to Travel",
+                                if (store.travel) R.drawable.ic_home else R.drawable.ic_flight,
+                                onClick = {
+                                    menuOpen = false
+                                    // A pending Undo would restore the entry into the other ledger.
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    // The pick belongs to this ledger, and the pager settling elsewhere may not clear it.
+                                    showAll()
+                                    store.switchMode(calc.currency.name)
+                                        ?.let { name -> Currency.entries.find { it.name == name } }
+                                        ?.takeIf { it != calc.currency }
+                                        ?.let(calc::selectCurrency)
+                                    scope.launch { listState.scrollToItem(0) }
+                                },
+                            )
+                            OverflowMenuItem(
+                                "Edit Budget",
+                                R.drawable.ic_tune,
+                                onClick = {
+                                    menuOpen = false
+                                    editingCategories = true
+                                },
+                            )
+                            OverflowMenuItem(
+                                "KAST Notifications",
+                                R.drawable.ic_notifications,
+                                onClick = {
+                                    menuOpen = false
+                                    notificationAccess.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                },
+                            )
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            OverflowMenuItem(
+                                "Clear All",
+                                R.drawable.ic_delete,
+                                onClick = {
+                                    menuOpen = false
+                                    confirmingClear = true
+                                },
+                                destructive = true,
+                            )
+                        }
                     }
-                    OverflowMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        OverflowMenuItem(
-                            if (store.travel) "Switch to Home" else "Switch to Travel",
-                            if (store.travel) R.drawable.ic_home else R.drawable.ic_flight,
-                            onClick = {
-                                menuOpen = false
-                                // A pending Undo would restore the entry into the other ledger.
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                // The pick belongs to this ledger, and the pager settling elsewhere may not clear it.
-                                showAll()
-                                store.switchMode(calc.currency.name)
-                                    ?.let { name -> Currency.entries.find { it.name == name } }
-                                    ?.takeIf { it != calc.currency }
-                                    ?.let(calc::selectCurrency)
-                                scope.launch { listState.scrollToItem(0) }
-                            },
-                        )
-                        OverflowMenuItem(
-                            "Edit Budget",
-                            R.drawable.ic_tune,
-                            onClick = {
-                                menuOpen = false
-                                editingCategories = true
-                            },
-                        )
-                        OverflowMenuItem(
-                            "KAST Notifications",
-                            R.drawable.ic_notifications,
-                            onClick = {
-                                menuOpen = false
-                                notificationAccess.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            },
-                        )
-                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        OverflowMenuItem(
-                            "Clear All",
-                            R.drawable.ic_delete,
-                            onClick = {
-                                menuOpen = false
-                                confirmingClear = true
-                            },
-                            destructive = true,
-                        )
-                    }
-                }
-            },
-        )
+                },
+            )
+            // Today's date, centered on the whole bar rather than in the start-aligned title slot. Home only: Travel's
+            // longer title would run into it.
+            if (!store.travel) {
+                Text(dateLabel(today), color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
         ExpenseLog(
             store,
             pickedWeek?.value?.expenses ?: pickedCategory?.expenses ?: store.expenses,
@@ -1432,6 +1439,9 @@ internal fun ordinal(day: Int) = "$day" + if (day in 11..13) "th" else when (day
     3 -> "rd"
     else -> "th"
 }
+
+/** "Dec 6". */
+internal fun dateLabel(day: LocalDate): String = dayFormat.format(day)
 
 /**
  * Picks a category's icon; [current] is its override, and null (Automatic) goes back to detecting it from the name.

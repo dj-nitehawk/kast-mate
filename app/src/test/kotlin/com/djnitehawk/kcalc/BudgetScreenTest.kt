@@ -59,6 +59,7 @@ class BudgetScreenTest : ComposeTest() {
     fun emptyLedger() {
         show()
         compose.onNodeWithText("Budget").assertIsDisplayed()
+        compose.onNodeWithText(dateLabel(LocalDate.now())).assertIsDisplayed()
         compose.onNodeWithText("Remaining", substring = true).assertIsDisplayed()
         compose.onNodeWithText("$0.00", substring = true).assertIsDisplayed()
         compose.onNodeWithText("No expenses yet").assertIsDisplayed()
