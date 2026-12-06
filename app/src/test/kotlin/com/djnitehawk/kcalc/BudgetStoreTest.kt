@@ -240,6 +240,50 @@ class BudgetStoreTest : AppTest() {
     }
 
     @Test
+    fun overspendingAloneDoesNotBlockSavingButDeepeningItDoes() {
+        store.switchMode("LKR")
+        val food = Category("food", "Food", 10_000)
+        store.updateCategories(listOf(food), 10_000)
+        store.addExpense(15_000, "Feast", null, category = "food")
+        val balance = store.balance
+
+        assertEquals(-5_000, store.categoryBreakdown().unallocated)
+        assertFalse(store.overallocated(store.categoryBreakdown(), balance))
+        val raised = store.categoryBreakdown(listOf(food.copy(allocated = 20_000)), balance)
+        assertTrue(store.overallocated(raised, balance))
+    }
+
+    @Test
+    fun tripTotalBelowWhatsSpentBlocksSavingOnlyOnceAnAllocationClaimsSome() {
+        store.switchMode("LKR")
+        store.updateBalance(100_000)
+        store.addExpense(50_000, "Hotel", null)
+        // The trip total lowered from 1,000 to 400.
+        val balance = store.balance - 60_000
+
+        assertFalse(store.overallocated(store.categoryBreakdown(balance = balance), balance))
+        val claimed = store.categoryBreakdown(listOf(Category("food", "Food", 5_000)), balance)
+        assertTrue(store.overallocated(claimed, balance))
+    }
+
+    @Test
+    fun aPaydayChangeAloneDoesNotBlockSaving() {
+        // Payday 1 counts the groceries in June; payday 10 starts the month today and leaves them out, so Food's
+        // unspent allocation claims more than the balance. Like a new month starting, that's not an allocation edit.
+        val today = LocalDate.of(2026, 6, 10)
+        val food = Category("food", "Food", 50_000)
+        store.updateCategories(listOf(food), 60_000)
+        store.addExpense(30_000, "Groceries", null, time = millis(LocalDate.of(2026, 6, 2)), category = "food")
+        val balance = store.balance
+
+        val moved = store.categoryBreakdown(today = today, payday = 10)
+        assertEquals(-20_000, moved.unallocated)
+        assertFalse(store.overallocated(moved, balance, payday = 10, today = today))
+        val raised = store.categoryBreakdown(listOf(food.copy(allocated = 60_000)), balance, today, payday = 10)
+        assertTrue(store.overallocated(raised, balance, payday = 10, today = today))
+    }
+
+    @Test
     fun homeCategoryBreakdownCountsOnlyThisMonth() {
         val food = Category("food", "Food", 10_000)
         store.updateBalance(50_000)

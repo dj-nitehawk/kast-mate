@@ -208,6 +208,22 @@ class BudgetStore private constructor(context: Context) {
     }
 
     /**
+     * Whether a draft edit ([draft], the [categoryBreakdown] of its categories and [balance]) is blocked from saving.
+     * Only allocations can block a save. Overspending, a new budget month, or a trip total set below what's spent can
+     * push the pool negative on its own; that stays savable as long as allocations don't claim any of it or deepen the
+     * shortfall. The saved state is measured in the draft [payday]'s month, since moving the payday is like a new month.
+     */
+    fun overallocated(
+        draft: CategoryBreakdown,
+        balance: Long,
+        payday: Int = this.payday,
+        today: LocalDate = LocalDate.now(),
+    ): Boolean {
+        val pool = draft.unallocated
+        return pool < 0 && pool < balance && pool < categoryBreakdown(today = today, payday = payday).unallocated
+    }
+
+    /**
      * Splits the [budgetMonth]'s budget (remaining balance plus its expenses) into 4 whole-day weeks, leftover days
      * going to the earliest weeks. Each week gets what was left at its start divided by the weeks remaining, so over-
      * or underspending is spread equally over the later weeks.

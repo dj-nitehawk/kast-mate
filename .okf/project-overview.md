@@ -33,7 +33,7 @@ The user-visible name is **KASTmate** (launcher label, README, release APK name)
   with allocations (reordered by dragging), edited in one dialog together with travel's trip total or home's remaining
   balance. Spent/left are derived from expenses (`BudgetStore.categoryBreakdown`): travel counts the whole trip, home
   only the current budget month, so home allocations are monthly and start over each month. The unallocated pool is
-  `balance - sum of unspent allocations`, so overspending comes out of the pool. The dialog blocks saves where allocations push
+  `balance - sum of unspent allocations`, so overspending comes out of the pool. The dialog blocks saves (`BudgetStore.overallocated`) where allocations push
   the pool negative (or deeper, when overspending or a trip total below what's spent already did); without claiming
   allocations, the balance may go negative (owner choice). Clear All keeps categories; travel zeroes their allocations
   (new trip), home keeps them (owner choice). When the active mode has categories, a KAST Add opens a "Select Category"
@@ -51,6 +51,7 @@ All code is in one package, `app/src/main/kotlin/com/djnitehawk/kcalc/`:
 | --- | --- |
 | `MainActivity.kt` | App shell: theme, bottom `NavigationBar` over the `Tab` enum, handles Add intents from KAST prompts |
 | `BudgetScreen.kt` / `BudgetStore.kt` | Budget UI / state, persistence, money parsing and formatting |
+| `EditBudgetDialog.kt` | Edit Budget dialog (total or balance, payday, categories, icon picker); drag-to-reorder lives in `Reorder.kt` |
 | `CalcScreen.kt` / `CalcStore.kt` | ATM and Card UI / currencies, fees, cost math, Visa rate fetch |
 | `CategoryIcon.kt` | Category icons and name-keyword detection |
 | `KastImport.kt` | `KastListener`, `ExpensePromptReceiver`, `handleExpensePrompt` |
