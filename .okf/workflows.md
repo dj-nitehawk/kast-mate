@@ -60,8 +60,8 @@ swap, so kill, write, then kill again before launching. To swap in sample data, 
 `kast_listener` `lastPostTime` makes the listener prompt again for KAST notifications still in the shade.
 
 ## README screenshots
-`docs/screenshots/` holds six shots, shown 3×2 in the README: home weeks and categories, travel categories and
-expense log, Card, ATM. Home mode holds the user's real budget, so shoot it only with sample data loaded after the
+`docs/screenshots/` holds six shots, shown 3×2 in the README: home weeks and categories, the home Edit Budget
+dialog with categories, travel expense log, Card, ATM. Home mode holds the user's real budget, so shoot it only with sample data loaded after the
 backup above, then restore (owner choice). Capture with `adb exec-out screencap -p`, crop the top 130 px (status bar)
 and scale to 540 px wide.
 

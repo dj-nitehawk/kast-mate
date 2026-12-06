@@ -8,7 +8,7 @@ your KAST account, fees included, and keeps a simple budget that can fill itself
 <p align="center">
   <img src="docs/screenshots/home-weeks.png" width="260" alt="Home budget with this month's weekly breakdown">
   <img src="docs/screenshots/home-categories.png" width="260" alt="Home budget swiped to its monthly categories">
-  <img src="docs/screenshots/travel-categories.png" width="260" alt="Travel budget split into categories">
+  <img src="docs/screenshots/budget-editor.png" width="260" alt="Budget editor with balance, payday and categories">
   <br>
   <img src="docs/screenshots/travel-expenses.png" width="260" alt="Travel expense log">
   <img src="docs/screenshots/card.png" width="260" alt="Card purchase cost with the currency fee">
