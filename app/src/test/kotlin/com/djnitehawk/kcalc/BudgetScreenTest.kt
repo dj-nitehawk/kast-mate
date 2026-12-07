@@ -701,7 +701,7 @@ class BudgetScreenTest : ComposeTest() {
         compose.runOnIdle { host.scrollToId = imported.id }
         compose.onNodeWithText("Select Category").assertIsDisplayed()
         compose.onNode(hasText("Food") and !hasSetTextAction()).performClick()
-        compose.onNodeWithText("Save").performClick()
+        compose.mainClock.advanceTimeBy(PICK_PAUSE)
 
         assertEquals("food", budget.expenses.single().category)
         compose.onNodeWithText(" · Food", substring = true).assertIsDisplayed()

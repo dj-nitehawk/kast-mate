@@ -514,11 +514,78 @@ class TravelBudgetTest : ComposeTest() {
         compose.runOnIdle { host.scrollToId = imported.id }
         compose.onNodeWithText("Select Category").assertIsDisplayed()
         compose.onNodeWithText("Dismiss").assertIsDisplayed()
-        compose.onNode(hasText("Food") and !hasSetTextAction()).performClick()
-        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Save").assertDoesNotExist() // nothing to save until the text is edited
+        compose.onNode(hasText("Food") and !hasSetTextAction()).performClick().assertIsSelected()
 
+        // The pick alone saves, after a pause that shows it selected.
+        assertNull(budget.expenses.single().category)
+        compose.mainClock.advanceTimeBy(PICK_PAUSE)
+        compose.onNodeWithText("Select Category").assertDoesNotExist()
         assertEquals("food", budget.expenses.single().category)
         assertNull(host.scrollToId)
+    }
+
+    @Test
+    fun kastCategoryPickSavesTheEdits() {
+        budget.updateCategories(listOf(food), 10_000)
+        val imported = budget.addExpense(812, "UBER EATS", null)
+        show()
+
+        compose.runOnIdle { host.scrollToId = imported.id }
+        compose.onNodeWithText("Description").performTextReplacement("Dinner")
+        compose.onNodeWithText("Save").assertIsDisplayed()
+        compose.onNode(hasText("Food") and !hasSetTextAction()).performClick()
+        compose.mainClock.advanceTimeBy(PICK_PAUSE)
+
+        compose.onNodeWithText("Select Category").assertDoesNotExist()
+        assertEquals("food", budget.expenses.single().category)
+        assertEquals("Dinner", budget.expenses.single().description)
+    }
+
+    @Test
+    fun kastEditsSaveWithoutACategory() {
+        budget.updateCategories(listOf(food), 10_000)
+        val imported = budget.addExpense(812, "UBER EATS", null)
+        show()
+
+        compose.runOnIdle { host.scrollToId = imported.id }
+        compose.onNodeWithText("Amount").performTextReplacement("9")
+        compose.onNodeWithText("Save").performClick()
+
+        compose.onNodeWithText("Select Category").assertDoesNotExist()
+        assertEquals(900, budget.expenses.single().cents)
+        assertNull(budget.expenses.single().category)
+    }
+
+    @Test
+    fun kastCategoryPickWaitsForAValidAmount() {
+        budget.updateCategories(listOf(food), 10_000)
+        val imported = budget.addExpense(812, "UBER EATS", null)
+        show()
+
+        compose.runOnIdle { host.scrollToId = imported.id }
+        compose.onNodeWithText("Amount").performTextReplacement("")
+        compose.onNode(hasText("Food") and !hasSetTextAction()).performClick().assertIsSelected()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        assertNull(budget.expenses.single().category)
+
+        compose.onNodeWithText("Amount").performTextReplacement("9")
+        compose.onNodeWithText("Save").performClick()
+        assertEquals("food", budget.expenses.single().category)
+        assertEquals(900, budget.expenses.single().cents)
+    }
+
+    @Test
+    fun kastSaveHidesWhenTheEditIsUndone() {
+        budget.updateCategories(listOf(food), 10_000)
+        val imported = budget.addExpense(812, "UBER EATS", null)
+        show()
+
+        compose.runOnIdle { host.scrollToId = imported.id }
+        compose.onNodeWithText("Description").performTextReplacement("Dinner")
+        compose.onNodeWithText("Save").assertIsDisplayed()
+        compose.onNodeWithText("Description").performTextReplacement("UBER EATS")
+        compose.onNodeWithText("Save").assertDoesNotExist()
     }
 
     @Test
@@ -556,10 +623,10 @@ class TravelBudgetTest : ComposeTest() {
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Select Category").assertIsDisplayed()
         compose.onNode(hasText("Food") and !hasSetTextAction()).performClick()
-        compose.onNodeWithText("Save").performClick()
+        compose.mainClock.advanceTimeBy(PICK_PAUSE)
         compose.onNodeWithText("Select Category").assertIsDisplayed()
         compose.onNode(hasText("Food") and !hasSetTextAction()).performClick()
-        compose.onNodeWithText("Save").performClick()
+        compose.mainClock.advanceTimeBy(PICK_PAUSE)
         compose.onNodeWithText("Select Category").assertDoesNotExist()
         assertEquals(listOf("food", "food"), budget.expenses.map { it.category })
     }

@@ -111,6 +111,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -962,10 +963,13 @@ internal fun leftOrOver(left: Long) = if (left < 0) "Over by ${formatMoney(-left
 /** "Dec 6". */
 internal fun dateLabel(day: LocalDate): String = dayFormat.format(day)
 
+/** How long a KAST import's picked category shows selected before its dialog saves and closes. */
+internal const val PICK_PAUSE = 400L
+
 /**
  * Edits [expense], or adds a new one when it is null. Shows [categories] in a [CategoryGrid] to pick from.
- * [pickingCategory] is for a KAST import, already recorded: the keyboard stays down, and dismissing just leaves it
- * uncategorized.
+ * [pickingCategory] is for a KAST import, already recorded: the keyboard stays down, picking a category saves a moment
+ * later (with any edits), Save only shows once the text is edited, and dismissing leaves it as imported.
  */
 @Composable
 private fun ExpenseDialog(
@@ -981,13 +985,15 @@ private fun ExpenseDialog(
         // Selected for retyping only when focused; unfocused, the highlight would just look odd.
         mutableStateOf(openingValue(initialDescription, autoFocus))
     }
-    var amount by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue(expense?.let { moneyInputText(it.cents) }.orEmpty()))
-    }
+    val initialAmount = expense?.let { moneyInputText(it.cents) }.orEmpty()
+    var amount by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(initialAmount)) }
     var category by rememberSaveable { mutableStateOf(expense?.category) }
     val focusRequester = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
     val cents = parseMoney(amount.text)
     val valid = cents != null && cents > 0
+    val edited = description.text != initialDescription || amount.text != initialAmount
 
     fun save() {
         // A category deleted since the expense was added saves as uncategorized.
@@ -1000,7 +1006,10 @@ private fun ExpenseDialog(
         // Not fitting system windows, so safeDrawingPadding keeps it above the keyboard, as in EditBudgetDialog.
         properties = DialogProperties(decorFitsSystemWindows = false),
         modifier = Modifier.safeDrawingPadding(),
-        confirmButton = { TextButton(onClick = ::save, enabled = valid) { Text(if (expense == null) "Add" else "Save") } },
+        confirmButton = {
+            // An untouched import has nothing to save but a category, which saves on its own.
+            if (!pickingCategory || edited) TextButton(onClick = ::save, enabled = valid) { Text(if (expense == null) "Add" else "Save") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text(if (pickingCategory) "Dismiss" else "Cancel") } },
     ) {
         // Scrolls once there are more categories than fit.
@@ -1027,7 +1036,16 @@ private fun ExpenseDialog(
             if (categories.isNotEmpty()) {
                 // A grid rather than a dropdown, so every category is one tap away; tapping the selected one clears it.
                 // The fields' boxes sit 8dp below their tops, where the label floats, so this matches their gap.
-                CategoryGrid(categories, category, Modifier.padding(top = 8.dp)) { category = it }
+                CategoryGrid(categories, category, Modifier.padding(top = 8.dp)) {
+                    if (closing) return@CategoryGrid
+                    category = it
+                    // An import's category is its last step, so picking one saves, edits included. An invalid amount
+                    // can't save, so the pick just stays selected until it's fixed.
+                    if (pickingCategory && it != null && valid) {
+                        closing = true
+                        scope.launch { delay(PICK_PAUSE); save() }
+                    }
+                }
             }
         }
     }

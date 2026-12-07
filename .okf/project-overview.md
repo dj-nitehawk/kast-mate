@@ -37,7 +37,9 @@ The user-visible name is **KASTmate** (launcher label, README, release APK name)
   the pool negative (or deeper, when overspending or a trip total below what's spent already did); without claiming
   allocations, the balance may go negative (owner choice). Clear All keeps categories; travel zeroes their allocations
   (new trip), home keeps them (owner choice). When the active mode has categories, a KAST Add opens a "Select Category"
-  expense dialog (no keyboard), deferred until any open dialog closes so dialogs never stack. Each category's icon is detected from its name by a keyword table
+  expense dialog (no keyboard), deferred until any open dialog closes so dialogs never stack. Tapping a category saves
+  and closes it after `PICK_PAUSE` (so the pick shows; tests advance `mainClock` past it), with any text edits (an invalid amount just selects it); Save shows only once the description or amount
+  differs from the import, to save edits without a category (owner choice). Each category's icon is detected from its name by a keyword table
   (`CategoryIcon.kt`; no match shows a letter badge) unless the user picked one in the dialog.
 - **ATM / Card tabs**: estimate a KAST card ATM withdrawal or purchase cost in USD. Both tabs share one `CalcStore`
   (currency, amount, bank fee, exchange rate, fee settings).
