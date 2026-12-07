@@ -1,15 +1,26 @@
 package com.djnitehawk.kcalc
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -21,10 +32,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.window.DialogProperties
 
 /** Fixed teal palette, so the app keeps its color whatever the wallpaper (dynamic color can come out grey). */
 val darkColors = darkColorScheme(
@@ -164,4 +178,54 @@ fun OverflowMenuItem(text: String, @DrawableRes icon: Int, onClick: () -> Unit, 
         leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
         colors = if (destructive) MenuDefaults.itemColors(textColor = error, leadingIconColor = error) else MenuDefaults.itemColors(),
     )
+}
+
+
+/**
+ * [AlertDialog]'s look and slots, but with 4dp around the buttons where it fixes 24dp, leaving more room for content.
+ * Every dialog uses it so the button bars match. [text] can scroll: it shrinks to what's left of the dialog's height.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CompactAlertDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    properties: DialogProperties = DialogProperties(),
+    text: @Composable () -> Unit,
+) {
+    BasicAlertDialog(onDismissRequest, modifier, properties) {
+        Surface(
+            shape = AlertDialogDefaults.shape,
+            color = AlertDialogDefaults.containerColor,
+            tonalElevation = AlertDialogDefaults.TonalElevation,
+        ) {
+            Column(Modifier.padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 4.dp)) {
+                Text(
+                    title,
+                    Modifier.padding(bottom = 16.dp),
+                    color = AlertDialogDefaults.titleContentColor,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                // AlertDialog's text color and style, which its text fields pick up too.
+                CompositionLocalProvider(
+                    LocalContentColor provides AlertDialogDefaults.textContentColor,
+                    LocalTextStyle provides MaterialTheme.typography.bodyMedium,
+                ) {
+                    Box(Modifier.weight(1f, fill = false)) { text() }
+                }
+                Row(
+                    Modifier
+                        .align(Alignment.End)
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    dismissButton()
+                    confirmButton()
+                }
+            }
+        }
+    }
 }

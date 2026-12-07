@@ -19,7 +19,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,7 +26,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -36,15 +37,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -76,17 +77,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -98,14 +104,17 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlin.math.ceil
 import kotlin.math.roundToLong
 
 // Fits descenders on the second line (e.g. a travel category's "g").
@@ -405,13 +414,9 @@ fun BudgetScreen(
     }
 
     if (confirmingClear) {
-        AlertDialog(
+        CompactAlertDialog(
             onDismissRequest = { confirmingClear = false },
-            title = { Text("Clear All Entries?") },
-            text = {
-                val categories = if (store.travel && store.categories.isNotEmpty()) " Categories stay, with nothing allocated." else ""
-                Text("This deletes every ${if (store.travel) "travel " else ""}expense and resets the balance to ${formatMoney(0)}.$categories")
-            },
+            title = "Clear All Entries?",
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -423,7 +428,10 @@ fun BudgetScreen(
                 ) { Text("Clear") }
             },
             dismissButton = { TextButton(onClick = { confirmingClear = false }) { Text("Cancel") } },
-        )
+        ) {
+            val categories = if (store.travel && store.categories.isNotEmpty()) " Categories stay, with nothing allocated." else ""
+            Text("This deletes every ${if (store.travel) "travel " else ""}expense and resets the balance to ${formatMoney(0)}.$categories")
+        }
     }
 }
 
@@ -955,7 +963,7 @@ internal fun leftOrOver(left: Long) = if (left < 0) "Over by ${formatMoney(-left
 internal fun dateLabel(day: LocalDate): String = dayFormat.format(day)
 
 /**
- * Edits [expense], or adds a new one when it is null. Shows [categories] as chips to pick from.
+ * Edits [expense], or adds a new one when it is null. Shows [categories] in a [CategoryGrid] to pick from.
  * [pickingCategory] is for a KAST import, already recorded: the keyboard stays down, and dismissing just leaves it
  * uncategorized.
  */
@@ -986,50 +994,124 @@ private fun ExpenseDialog(
         if (valid) onSave(cents, description.text.trim(), category?.takeIf { id -> categories.any { it.id == id } })
     }
 
-    AlertDialog(
+    CompactAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (expense == null) "Add Expense" else if (pickingCategory) "Select Category" else "Edit Expense") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Description") },
-                    placeholder = { Text("Optional") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester),
-                )
-                MoneyField(
-                    amount,
-                    { amount = it },
-                    label = "Amount",
-                    imeAction = ImeAction.Done,
-                    keyboardActions = KeyboardActions(onDone = { save() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (categories.isNotEmpty()) {
-                    // Chips rather than a dropdown, so every category is one tap away; tapping the selected one clears it.
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        categories.forEach { c ->
-                            FilterChip(
-                                selected = c.id == category,
-                                onClick = { category = if (c.id == category) null else c.id },
-                                label = { Text(c.name) },
-                                leadingIcon = c.shownIcon?.let { icon ->
-                                    { Icon(painterResource(icon.drawable), contentDescription = null, Modifier.size(FilterChipDefaults.IconSize)) }
-                                },
-                            )
+        title = if (expense == null) "Add Expense" else if (pickingCategory) "Select Category" else "Edit Expense",
+        // Not fitting system windows, so safeDrawingPadding keeps it above the keyboard, as in EditBudgetDialog.
+        properties = DialogProperties(decorFitsSystemWindows = false),
+        modifier = Modifier.safeDrawingPadding(),
+        confirmButton = { TextButton(onClick = ::save, enabled = valid) { Text(if (expense == null) "Add" else "Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (pickingCategory) "Dismiss" else "Cancel") } },
+    ) {
+        // Scrolls once there are more categories than fit.
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                label = { Text("Description") },
+                placeholder = { Text("Optional") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
+            )
+            MoneyField(
+                amount,
+                { amount = it },
+                label = "Amount",
+                imeAction = ImeAction.Done,
+                keyboardActions = KeyboardActions(onDone = { save() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (categories.isNotEmpty()) {
+                // A grid rather than a dropdown, so every category is one tap away; tapping the selected one clears it.
+                // The fields' boxes sit 8dp below their tops, where the label floats, so this matches their gap.
+                CategoryGrid(categories, category, Modifier.padding(top = 8.dp)) { category = it }
+            }
+        }
+    }
+
+    if (autoFocus) LaunchedEffect(Unit) { focusRequester.requestFocus() }
+}
+
+/**
+ * [categories] inside one outlined box, cells split by lines, like the calculator's amount buttons. Each row holds as
+ * many as fit at their natural width and shares what's left among them, so every row spans the box. Tapping [selected]
+ * clears it.
+ */
+@Composable
+private fun CategoryGrid(categories: List<Category>, selected: String?, modifier: Modifier = Modifier, onSelect: (String?) -> Unit) {
+    val shape = MaterialTheme.shapes.large
+    val line = MaterialTheme.colorScheme.outline
+    Layout(
+        content = {
+            categories.forEach { c ->
+                val isSelected = c.id == selected
+                Row(
+                    Modifier
+                        // Each cell draws its right and bottom lines; on the outer edges they land on the box's border.
+                        .drawWithContent {
+                            drawContent()
+                            val px = ceil(1.dp.toPx()) // as Modifier.border rounds it, so all lines match
+                            drawRect(line, Offset(size.width - px, 0f), Size(px, size.height))
+                            drawRect(line, Offset(0f, size.height - px), Size(size.width, px))
                         }
-                    }
+                        .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .selectable(isSelected, role = Role.Checkbox) { onSelect(if (isSelected) null else c.id) }
+                        // Under the usual 48dp tall, so four rows fit above the keyboard (owner choice).
+                        .sizeIn(minWidth = 48.dp, minHeight = 40.dp)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    // Centered, so a stretched cell's extra width splits evenly around the icon and name.
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                ) {
+                    val color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
+                    c.shownIcon?.let { Icon(painterResource(it.drawable), contentDescription = null, Modifier.size(18.dp), tint = color) }
+                    Text(
+                        c.name,
+                        color = color,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         },
-        confirmButton = { TextButton(onClick = ::save, enabled = valid) { Text(if (expense == null) "Add" else "Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(if (pickingCategory) "Dismiss" else "Cancel") } },
-    )
-
-    if (autoFocus) LaunchedEffect(Unit) { focusRequester.requestFocus() }
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, line, shape)
+            .clip(shape),
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val natural = measurables.map { it.maxIntrinsicWidth(constraints.maxHeight) }
+        val rows = mutableListOf<MutableList<Int>>()
+        var used = 0
+        natural.forEachIndexed { i, w ->
+            if (rows.isEmpty() || used + w > width) {
+                rows += mutableListOf<Int>()
+                used = 0
+            }
+            rows.last() += i
+            used += w
+        }
+        val placeables = rows.map { row ->
+            // Negative only for a lone name wider than the box, which this squeezes to fit, so it ellipsizes.
+            val extra = width - row.sumOf { natural[it] }
+            val widths = row.mapIndexed { j, i -> natural[i] + extra / row.size + if (j < extra % row.size) 1 else 0 }
+            val height = row.indices.maxOf { j -> measurables[row[j]].minIntrinsicHeight(widths[j]) }
+            row.mapIndexed { j, i -> measurables[i].measure(Constraints.fixed(widths[j], height)) }
+        }
+        layout(width, placeables.sumOf { it.first().height }) {
+            var y = 0
+            placeables.forEach { row ->
+                var x = 0
+                row.forEach {
+                    it.placeRelative(x, y)
+                    x += it.width
+                }
+                y += row.first().height
+            }
+        }
+    }
 }

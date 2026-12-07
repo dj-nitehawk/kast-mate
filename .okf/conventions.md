@@ -28,4 +28,10 @@ tags: [conventions]
 - Top bar ⋮ menus use `OverflowMenu` / `OverflowMenuItem` (`Theme.kt`) as the bar's `actions`: `OverflowMenu` owns the
   ⋮ button (`"Menu"`, which tests open) and its open state, and each item closes the menu before its `onClick`. Leading
   icon per item, Title Case labels, destructive items last with `destructive = true` after a `HorizontalDivider`.
+- Dialogs use `CompactAlertDialog` (`Theme.kt`), not `AlertDialog`, so every button bar has the same tighter spacing
+  (owner choice); it takes the same title/text/button slots.
+- A dialog with text fields that can be taller than the space above the keyboard (`CategoriesDialog`, `ExpenseDialog`)
+  also passes `DialogProperties(decorFitsSystemWindows = false)` with `Modifier.safeDrawingPadding()` and scrolls its
+  content; by default the keyboard covers its bottom, buttons included. Robolectric can't show a keyboard, so check
+  these on the phone.
 - Keep comments short and explain why (e.g. platform quirks), as in `KastImport.kt`.

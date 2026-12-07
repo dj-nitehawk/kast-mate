@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasSetTextAction
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -31,6 +33,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 import java.time.LocalDate
 
 /** Travel mode: the trip card with its category breakdown, the Edit Budget dialog, and category picking. */
@@ -447,7 +450,7 @@ class TravelBudgetTest : ComposeTest() {
     }
 
     @Test
-    fun addExpensePicksACategoryWithChips() {
+    fun addExpensePicksACategory() {
         budget.updateCategories(listOf(food, taxi), 10_000)
         show()
         compose.onNodeWithContentDescription("Add expense").performClick()
@@ -458,6 +461,37 @@ class TravelBudgetTest : ComposeTest() {
         compose.onNodeWithText("Add").performClick()
 
         assertEquals("food", budget.expenses.single().category)
+    }
+
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text widths; legacy graphics makes every name fit
+    fun categoryGridWrapsWhatDoesNotFitAndSpansEachRow() {
+        val gifts = Category("gifts", "Souvenirs and gifts for everyone back at home", 0)
+        budget.updateCategories(listOf(food, taxi, gifts), 10_000)
+        show()
+        compose.onNodeWithContentDescription("Add expense").performClick()
+        fun cell(name: String) = compose.onNode(hasText(name) and !hasSetTextAction()).getUnclippedBoundsInRoot()
+        val (f, t, g) = listOf(cell("Food"), cell("Taxi"), cell(gifts.name))
+
+        assertEquals(f.top, t.top) // short ones share a row
+        assertEquals(f.right, t.left)
+        assertEquals(f.bottom, g.top) // one too long for what's left wraps
+        assertEquals(f.left, g.left) // and every row spans the box, a name too long for it included
+        assertEquals(t.right, g.right)
+    }
+
+
+    @Test
+    fun expenseDialogScrollsToCategoriesThatDoNotFit() {
+        budget.updateCategories((1..60).map { Category("c$it", "Category $it", 0) }, 10_000)
+        show()
+        compose.onNodeWithContentDescription("Add expense").performClick()
+        compose.onNode(hasText("Category 60") and !hasSetTextAction()).performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText("Amount").performScrollTo().performTextReplacement("12")
+        compose.onNodeWithText("Add").performClick()
+
+        assertEquals("c60", budget.expenses.single().category)
     }
 
     @Test

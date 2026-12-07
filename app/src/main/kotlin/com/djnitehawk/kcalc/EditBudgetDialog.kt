@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
@@ -137,7 +136,7 @@ internal fun CategoriesDialog(
     }
     val valid = newTotal != null && !overallocated && nameErrors.all { it == null }
 
-    AlertDialog(
+    CompactAlertDialog(
         onDismissRequest = onDismiss,
         // Wider than the platform default, to fit the rows. Not fitting system windows, so safeDrawingPadding can keep
         // it above the keyboard; otherwise the bottom rows sit behind it and can't be scrolled into view.
@@ -145,168 +144,167 @@ internal fun CategoriesDialog(
         modifier = Modifier
             .safeDrawingPadding()
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        title = { Text("Edit Budget") },
-        text = {
-            // The dialog's own window, so read here rather than in the caller's.
-            val focusManager = LocalFocusManager.current
+        title = "Edit Budget",
+        confirmButton = {
+            TextButton(onClick = { if (valid) onSave(categories.filterIndexed { i, _ -> !dropped[i] }, newTotal - total, payday) }, enabled = valid) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) {
+        // The dialog's own window, so read here rather than in the caller's.
+        val focusManager = LocalFocusManager.current
+        Column(
+            // Taps on empty space drop focus, closing the open category and the keyboard; Compose keeps focus
+            // otherwise. Fields and rows handle their own taps first.
+            Modifier.pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MoneyField(
+                    totalText,
+                    { totalText = it },
+                    label = if (home) "Remaining balance" else "Trip total",
+                    isError = overallocated,
+                    imeAction = ImeAction.Next,
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(totalFocus),
+                )
+                // Home only: travel's budget is the whole trip, not a month.
+                if (home) PaydayField(payday, { payday = it }, Modifier.width(paydayWidth))
+            }
+            // Under both fields rather than as the balance's supporting text, which wraps badly beside the payday.
+            Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val colors = MaterialTheme.colorScheme
+                // Spaced like the fields above, so the month's dates sit centered under the payday.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${formatMoney(pool)} unallocated",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (overallocated) colors.error else colors.onSurfaceVariant,
+                    )
+                    if (home) {
+                        val month = store.budgetMonth(payday = payday)
+                        Text(
+                            dayRange(month.start, month.endInclusive),
+                            Modifier.width(paydayWidth),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+                if (overallocated) {
+                    Text(
+                        "Lower a category or raise the ${if (home) "balance" else "total"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.error,
+                    )
+                }
+            }
+            // Inside the dialog's content: requested from outside it, the focus doesn't take in this dialog.
+            LaunchedEffect(Unit) { if (focusTotal) totalFocus.requestFocus() }
+            // Sets the categories apart from the total and payday above.
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            // Only the categories scroll, so the total and the pool stay in view.
             Column(
-                // Taps on empty space drop focus, closing the open category and the keyboard; Compose keeps focus
-                // otherwise. Fields and rows handle their own taps first.
-                Modifier.pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
+                Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(listScroll),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MoneyField(
-                        totalText,
-                        { totalText = it },
-                        label = if (home) "Remaining balance" else "Trip total",
-                        isError = overallocated,
-                        imeAction = ImeAction.Next,
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusRequester(totalFocus),
-                    )
-                    // Home only: travel's budget is the whole trip, not a month.
-                    if (home) PaydayField(payday, { payday = it }, Modifier.width(paydayWidth))
-                }
-                // Under both fields rather than as the balance's supporting text, which wraps badly beside the payday.
-                Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val colors = MaterialTheme.colorScheme
-                    // Spaced like the fields above, so the month's dates sit centered under the payday.
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            "${formatMoney(pool)} unallocated",
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (overallocated) colors.error else colors.onSurfaceVariant,
-                        )
-                        if (home) {
-                            val month = store.budgetMonth(payday = payday)
-                            Text(
-                                dayRange(month.start, month.endInclusive),
-                                Modifier.width(paydayWidth),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                    if (overallocated) {
-                        Text(
-                            "Lower a category or raise the ${if (home) "balance" else "total"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.error,
-                        )
-                    }
-                }
-                // Inside the dialog's content: requested from outside it, the focus doesn't take in this dialog.
-                LaunchedEffect(Unit) { if (focusTotal) totalFocus.requestFocus() }
-                // Sets the categories apart from the total and payday above.
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                // Only the categories scroll, so the total and the pool stay in view.
-                Column(
-                    Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(listScroll),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    drafts.forEachIndexed { i, draft ->
-                        val spend = breakdown.categories[i]
-                        key(draft.id) {
-                            val rowModifier = Modifier.reorderable(reorder, draft.id)
-                            val badgeModifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(onClickLabel = "Change icon") { pickingIconFor = draft.id }
-                            if (draft.id != editingId) {
-                                CategorySummaryRow(draft.name, spend, nameErrors[i], badgeModifier, { editingId = draft.id }, rowModifier) {
-                                    ReorderHandle(reorder, draft.id)
-                                }
-                            } else {
-                                // Selected on opening, so typing replaces it, like the balance.
-                                var amountField by remember { mutableStateOf(openingValue(draft.amount)) }
-                                // Closes once focus settles elsewhere. Not before it first arrives, since the row starts
-                                // unfocused, and not on the brief loss while focus moves between its own fields: the
-                                // effect only sees where focus ends up by the next frame.
-                                var rowFocused by remember { mutableStateOf(false) }
-                                val hadFocus = remember { booleanArrayOf(false) }
-                                LaunchedEffect(rowFocused) {
-                                    if (rowFocused) hadFocus[0] = true else if (hadFocus[0] && editingId == draft.id) editingId = null
-                                }
-                                // Two lines, so the name keeps a usable width beside the icon and delete button.
-                                Column(
-                                    rowModifier.onFocusChanged { rowFocused = it.hasFocus },
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        InitialBadge(draft.name, spend.category.shownIcon, modifier = badgeModifier)
-                                        OutlinedTextField(
-                                            value = draft.name,
-                                            onValueChange = { drafts[i] = draft.copy(name = it) },
-                                            placeholder = { Text("Name") },
-                                            isError = nameErrors[i] != null,
-                                            supportingText = nameErrors[i]?.let { error -> { Text(error) } },
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(
-                                                capitalization = KeyboardCapitalization.Words,
-                                                imeAction = ImeAction.Next,
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .then(if (editName) Modifier.focusRequester(editFocus) else Modifier),
-                                        )
-                                        IconButton(onClick = { drafts.removeAt(i) }) {
-                                            Icon(painterResource(R.drawable.ic_delete), contentDescription = "Delete category")
-                                        }
+                drafts.forEachIndexed { i, draft ->
+                    val spend = breakdown.categories[i]
+                    key(draft.id) {
+                        val rowModifier = Modifier.reorderable(reorder, draft.id)
+                        val badgeModifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClickLabel = "Change icon") { pickingIconFor = draft.id }
+                        if (draft.id != editingId) {
+                            CategorySummaryRow(draft.name, spend, nameErrors[i], badgeModifier, { editingId = draft.id }, rowModifier) {
+                                ReorderHandle(reorder, draft.id)
+                            }
+                        } else {
+                            // Selected on opening, so typing replaces it, like the balance.
+                            var amountField by remember { mutableStateOf(openingValue(draft.amount)) }
+                            // Closes once focus settles elsewhere. Not before it first arrives, since the row starts
+                            // unfocused, and not on the brief loss while focus moves between its own fields: the
+                            // effect only sees where focus ends up by the next frame.
+                            var rowFocused by remember { mutableStateOf(false) }
+                            val hadFocus = remember { booleanArrayOf(false) }
+                            LaunchedEffect(rowFocused) {
+                                if (rowFocused) hadFocus[0] = true else if (hadFocus[0] && editingId == draft.id) editingId = null
+                            }
+                            // Two lines, so the name keeps a usable width beside the icon and delete button.
+                            Column(
+                                rowModifier.onFocusChanged { rowFocused = it.hasFocus },
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    InitialBadge(draft.name, spend.category.shownIcon, modifier = badgeModifier)
+                                    OutlinedTextField(
+                                        value = draft.name,
+                                        onValueChange = { drafts[i] = draft.copy(name = it) },
+                                        placeholder = { Text("Name") },
+                                        isError = nameErrors[i] != null,
+                                        supportingText = nameErrors[i]?.let { error -> { Text(error) } },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = KeyboardCapitalization.Words,
+                                            imeAction = ImeAction.Next,
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .then(if (editName) Modifier.focusRequester(editFocus) else Modifier),
+                                    )
+                                    IconButton(onClick = { drafts.removeAt(i) }) {
+                                        Icon(painterResource(R.drawable.ic_delete), contentDescription = "Delete category")
                                     }
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        // Under the badge, so the amount lines up under the name. No drag handle: only closed rows
-                                        // can be reordered.
-                                        Spacer(Modifier.width(40.dp))
-                                        MoneyField(
-                                            amountField,
-                                            {
-                                                amountField = it
-                                                // Text changes only: the field also reports when it loses focus,
-                                                // even as its row is deleted, when [i] is another row's.
-                                                if (it.text != draft.amount) drafts[i] = draft.copy(amount = it.text)
-                                            },
-                                            placeholder = "0",
-                                            imeAction = ImeAction.Done,
-                                            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                                            modifier = Modifier
-                                                .width(128.dp)
-                                                .then(if (editName) Modifier else Modifier.focusRequester(editFocus)),
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    // Under the badge, so the amount lines up under the name. No drag handle: only closed rows
+                                    // can be reordered.
+                                    Spacer(Modifier.width(40.dp))
+                                    MoneyField(
+                                        amountField,
+                                        {
+                                            amountField = it
+                                            // Text changes only: the field also reports when it loses focus,
+                                            // even as its row is deleted, when [i] is another row's.
+                                            if (it.text != draft.amount) drafts[i] = draft.copy(amount = it.text)
+                                        },
+                                        placeholder = "0",
+                                        imeAction = ImeAction.Done,
+                                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                                        modifier = Modifier
+                                            .width(128.dp)
+                                            .then(if (editName) Modifier else Modifier.focusRequester(editFocus)),
+                                    )
+                                    spendNote(spend)?.let {
+                                        Text(
+                                            it,
+                                            Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (spend.over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
-                                        spendNote(spend)?.let {
-                                            Text(
-                                                it,
-                                                Modifier.weight(1f),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = if (spend.over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    TextButton(onClick = {
-                        val id = UUID.randomUUID().toString()
-                        drafts += CategoryDraft(id, "", "", "")
-                        editingId = id
-                    }) {
-                        Icon(painterResource(R.drawable.ic_add), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
-                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                        Text("Add Category")
-                    }
+                }
+                TextButton(onClick = {
+                    val id = UUID.randomUUID().toString()
+                    drafts += CategoryDraft(id, "", "", "")
+                    editingId = id
+                }) {
+                    Icon(painterResource(R.drawable.ic_add), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text("Add Category")
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { if (valid) onSave(categories.filterIndexed { i, _ -> !dropped[i] }, newTotal - total, payday) }, enabled = valid) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        }
+    }
 
     LaunchedEffect(editingId) { if (editingId != null) editFocus.requestFocus() }
 
@@ -472,39 +470,38 @@ internal fun ordinal(day: Int) = "$day" + if (day in 11..13) "th" else when (day
 private fun IconPickerDialog(current: CategoryIcon?, detected: CategoryIcon?, onDismiss: () -> Unit, onPick: (CategoryIcon?) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val outlined = if (current == null) detected else null
-    AlertDialog(
+    CompactAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Category Icon") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (outlined != null) {
-                    Text("Outlined: picked automatically from the name.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                }
-                CategoryIcon.sections.forEach { (title, icons) ->
-                    Text(title, Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = colors.primary)
-                    FlowRow {
-                        icons.forEach { icon ->
-                            val selected = icon == current
-                            IconButton(
-                                onClick = { onPick(icon) },
-                                modifier = when {
-                                    selected -> Modifier.background(colors.secondaryContainer, CircleShape)
-                                    icon == outlined -> Modifier.border(1.dp, colors.outline, CircleShape)
-                                    else -> Modifier
-                                },
-                            ) {
-                                Icon(
-                                    painterResource(icon.drawable),
-                                    contentDescription = icon.label,
-                                    tint = if (selected) colors.onSecondaryContainer else LocalContentColor.current,
-                                )
-                            }
+        title = "Category Icon",
+        confirmButton = { TextButton(onClick = { onPick(null) }) { Text("Automatic") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (outlined != null) {
+                Text("Outlined: picked automatically from the name.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            CategoryIcon.sections.forEach { (title, icons) ->
+                Text(title, Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                FlowRow {
+                    icons.forEach { icon ->
+                        val selected = icon == current
+                        IconButton(
+                            onClick = { onPick(icon) },
+                            modifier = when {
+                                selected -> Modifier.background(colors.secondaryContainer, CircleShape)
+                                icon == outlined -> Modifier.border(1.dp, colors.outline, CircleShape)
+                                else -> Modifier
+                            },
+                        ) {
+                            Icon(
+                                painterResource(icon.drawable),
+                                contentDescription = icon.label,
+                                tint = if (selected) colors.onSecondaryContainer else LocalContentColor.current,
+                            )
                         }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { onPick(null) }) { Text("Automatic") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        }
+    }
 }

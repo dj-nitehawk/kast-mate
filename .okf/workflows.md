@@ -41,6 +41,8 @@ Tests live in `app/src/test/kotlin/com/djnitehawk/kcalc/` and run on Robolectric
   (`recent + n`), since loading drops months before the last 3.
 - Reading plain (non-semantics) state right after a UI action may need `compose.waitForIdle()`: effects run a frame
   later.
+- Robolectric's default (legacy) graphics measures text far narrower than a device, so tests that depend on text
+  width (wrapping, ellipsis) need `@GraphicsMode(GraphicsMode.Mode.NATIVE)` on the test.
 
 Changes visible only on the device (layout, real notifications) still need a manual check on the phone. To run the
 full listener flow (parse, prompt, Add / Ignore) without a real purchase, make a temporary, uncommitted build whose

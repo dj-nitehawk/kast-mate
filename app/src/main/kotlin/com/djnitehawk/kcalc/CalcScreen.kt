@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -341,33 +340,9 @@ private fun FeeSettingsDialog(mode: CalcMode, fees: Fees, onDismiss: () -> Unit,
     val values = listOf(currencyPct, atmPct, atmFlat, limit, smallPurchase).map(::parseNumberOrNull)
     val valid = days != null && values.all { it != null }
 
-    AlertDialog(
+    CompactAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Fee Settings") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumberField(currencyPct, { currencyPct = it }, "Currency fee %", isError = parseNumberOrNull(currencyPct) == null)
-                if (mode == CalcMode.Atm) {
-                    NumberField(atmPct, { atmPct = it }, "ATM fee %", isError = parseNumberOrNull(atmPct) == null)
-                    NumberField(atmFlat, { atmFlat = it }, "ATM flat fee $", isError = parseNumberOrNull(atmFlat) == null)
-                    NumberField(
-                        limit,
-                        { limit = it },
-                        "Max per withdrawal $",
-                        supportingText = "0 means no limit",
-                        isError = parseNumberOrNull(limit) == null,
-                    )
-                    NumberField(perDay, { perDay = it }, "Withdrawals per day", isError = days == null)
-                } else {
-                    NumberField(smallPurchase, { smallPurchase = it }, "Fee under $25 $", isError = parseNumberOrNull(smallPurchase) == null)
-                }
-                Text(
-                    "Defaults are KAST's published fees.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
+        title = "Fee Settings",
         confirmButton = {
             TextButton(
                 enabled = valid,
@@ -378,7 +353,30 @@ private fun FeeSettingsDialog(mode: CalcMode, fees: Fees, onDismiss: () -> Unit,
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            NumberField(currencyPct, { currencyPct = it }, "Currency fee %", isError = parseNumberOrNull(currencyPct) == null)
+            if (mode == CalcMode.Atm) {
+                NumberField(atmPct, { atmPct = it }, "ATM fee %", isError = parseNumberOrNull(atmPct) == null)
+                NumberField(atmFlat, { atmFlat = it }, "ATM flat fee $", isError = parseNumberOrNull(atmFlat) == null)
+                NumberField(
+                    limit,
+                    { limit = it },
+                    "Max per withdrawal $",
+                    supportingText = "0 means no limit",
+                    isError = parseNumberOrNull(limit) == null,
+                )
+                NumberField(perDay, { perDay = it }, "Withdrawals per day", isError = days == null)
+            } else {
+                NumberField(smallPurchase, { smallPurchase = it }, "Fee under $25 $", isError = parseNumberOrNull(smallPurchase) == null)
+            }
+            Text(
+                "Defaults are KAST's published fees.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable
