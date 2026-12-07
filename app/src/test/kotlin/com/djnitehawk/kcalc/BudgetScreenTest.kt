@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.provider.Settings
+import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -34,6 +35,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.text.TextRange
+import androidx.lifecycle.Lifecycle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -66,6 +68,19 @@ class BudgetScreenTest : ComposeTest() {
         compose.onNodeWithText("No expenses yet").assertIsDisplayed()
         compose.onNodeWithText("Tap + to add one", substring = true).assertIsDisplayed()
         compose.onNodeWithText("spent this month", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun todayRefreshesOnReturnToForeground() {
+        var date = LocalDate.of(2026, 12, 6)
+        compose.setContent { Text(dateLabel(rememberToday { date })) }
+        compose.onNodeWithText(dateLabel(date)).assertIsDisplayed()
+
+        // Left open overnight: the date only changes while the app is in the background.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        date = LocalDate.of(2026, 12, 7)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.onNodeWithText(dateLabel(date)).assertIsDisplayed()
     }
 
     @Test

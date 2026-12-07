@@ -15,6 +15,8 @@ tags: [conventions]
   values are `Double` formatted via the `Currency` enum and `decimalFormat` helpers (`CalcStore.kt`).
 - Displayed negatives use a true minus sign (U+2212 `−`), not a hyphen. `formatMoney` and `Currency.format` own it,
   so format a negated value rather than prefixing the sign (expense rows pass `-cents`). UI tests must assert `"−$5.00"`; a hyphen never matches.
+- Composables get the current date from `rememberToday()` (`BudgetScreen.kt`), not `LocalDate.now()`: the app stays
+  open overnight, and a date read in composition never recomposes, so it goes stale until the screen is recreated.
 - Number formats use `Locale.US` symbols so input and display do not depend on the phone locale.
 - Expenses stay sorted newest first (`BudgetStore.insert` places by `time`); keep that when adding entries.
 - Network I/O runs in `withContext(Dispatchers.IO)` with plain `HttpURLConnection`; failures return null and the UI

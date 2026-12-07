@@ -109,11 +109,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Duration
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.ceil
 import kotlin.math.roundToLong
@@ -197,7 +202,7 @@ fun BudgetScreen(
     // Keeps the rate behind the foreign amounts fresh, as the calculator tabs do.
     RefreshRateOnResume(calc)
 
-    val today = LocalDate.now()
+    val today = rememberToday()
     val weeks = if (store.travel) null else store.weeklyBreakdown(today)
     val categories = if (store.categories.isNotEmpty()) store.categoryBreakdown(today = today) else null
     // Home with categories swipes between the weekly and category breakdowns. Not inside the card's
@@ -272,6 +277,7 @@ fun BudgetScreen(
             pickedWeek?.value?.expenses ?: pickedCategory?.expenses ?: store.expenses,
             calc,
             listState,
+            today,
             onDelete = ::delete,
             onEdit = {
                 editingId = it.id
@@ -443,12 +449,12 @@ private fun ExpenseLog(
     expenses: List<Expense>,
     calc: CalcStore,
     listState: LazyListState,
+    today: LocalDate,
     onDelete: (Expense) -> Unit,
     onEdit: (Expense) -> Unit,
     modifier: Modifier = Modifier,
     header: @Composable ColumnScope.() -> Unit,
 ) {
-    val today = LocalDate.now()
     val categoriesById = categories.associateBy { it.id }
     LazyColumn(
         state = listState,
@@ -492,6 +498,27 @@ private fun ExpenseLog(
             }
         }
     }
+}
+
+/**
+ * Today's date, refreshed whenever the app returns to the foreground and at midnight while it's shown. A plain
+ * `LocalDate.now()` in composition stays stale when the app is left open overnight, as nothing recomposes it.
+ */
+@Composable
+internal fun rememberToday(now: () -> LocalDate = LocalDate::now): LocalDate {
+    var today by remember { mutableStateOf(now()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                today = now()
+                val zone = ZoneId.systemDefault()
+                val time = ZonedDateTime.now(zone)
+                delay(Duration.between(time, time.toLocalDate().plusDays(1).atStartOfDay(zone)).toMillis() + 1)
+            }
+        }
+    }
+    return today
 }
 
 /** Position of the expense [id] in [ExpenseLog], counting its header and the day headers, or -1. */
