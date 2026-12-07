@@ -17,7 +17,7 @@ tags: [gotcha, maintain]
   Visa rate exists.
 - Replacement endpoint, if the old one stops working: the current calculator page
   (`visa.com/en-us/personal/travel/exchange-rate-calculator`) calls `https://www.visa.com/en-us/api/currency-exchange`
-  with the same query params and the same JSON shape (`originalValues.fxRateVisa`). Both worked as of Dec 2026. The
+  with the same query params and the same JSON shape (`originalValues.fxRateVisa`). Both worked (checked 2026-12-04). The
   direction differs: the old endpoint answers `fromCurr=X&toCurr=USD` with X per USD, the new one with USD per X. To
   switch, change the `endpoint` default in `fetchVisaRate` and swap the params to `fromCurr=USD&toCurr=${c.name}`,
   which returns X per USD (and update `VisaRateTest`'s request checks). Don't rely on `parseVisaRate`'s inverse

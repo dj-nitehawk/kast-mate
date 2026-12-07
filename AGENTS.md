@@ -15,18 +15,19 @@ Match OKF depth to blast radius:
 - Local/small change: `.okf/index.md` + conventions/gotchas (and workflows if build or deploy is involved).
 - Cross-cutting, persistence, manifest/permissions, external integrations, or new surface: read the whole set (overview, conventions, workflows, gotchas).
 
-OKF guides, but it does not replace checking source or manifests for exact behavior.
+OKF guides, but it does not replace checking source, tests, or manifests for exact behavior.
 
 ### During work
 
-Preserve conventions, boundaries, and workflows from OKF. On conflict with source/generated artifacts/manifests: prefer verified current behavior, update OKF, mention the correction.
+Preserve conventions, boundaries, and workflows from OKF. On conflict with source/tests/generated artifacts/manifests: prefer verified current behavior, update OKF, mention the correction.
 
 ### OKF content discipline
 
 - OKF is operational memory, not a change log or second documentation site.
-- Add facts only when they guide future decisions: boundaries, contracts, commands, non-obvious failure modes, or owner-approved policies. Omit routine implementation details and exhaustive API inventories.
+- Add facts only when they guide future decisions: boundaries, contracts, commands, non-obvious failure modes, or owner-approved policies. Omit routine implementation details and exhaustive API/test inventories.
 - Keep each detailed fact in one topic owner. Elsewhere, use a short summary or link only when needed for navigation.
 - Update or replace existing guidance rather than appending another account of the same behavior. Remove superseded material in the same edit.
+- Test guidance should identify relevant suites, commands, setup, and isolation requirements, not enumerate assertions.
 - Before finishing an OKF edit, check for duplication, stale detail, and unnecessary reading cost. Preserve critical safety, compatibility, persistence, and owner-decision constraints.
 
 ### Before finishing
