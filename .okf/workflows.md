@@ -45,10 +45,9 @@ Tests live in `app/src/test/kotlin/com/djnitehawk/kcalc/` and run on Robolectric
   width (wrapping, ellipsis) need `@GraphicsMode(GraphicsMode.Mode.NATIVE)` on the test.
 
 Changes visible only on the device (layout, real notifications) still need a manual check on the phone. To run the
-full listener flow (parse, prompt, Add / Ignore) without a real purchase, make a temporary, uncommitted build whose
-two `KAST_PACKAGE` checks in `KastListener` also accept `com.android.shell`, install it, then post
-`adb shell "cmd notification post -t KAST <unique-tag> '\$8.12 spent at Test Cafe'"` (listener access must be
-granted; Add records a real expense). Revert the checks and reinstall afterwards. The Add path alone can be faked on a debug
+full listener flow (parse, prompt, Add / Ignore) without a real purchase on any build, post
+`adb shell "cmd notification post -t KAST <unique-tag> '\$8.12 spent at Test Cafe'"`: `isKast` accepts shell
+notifications titled `KAST` (listener access must be granted; Add records a real expense). The Add path alone can be faked on a debug
 build: with kCalc's process dead (`run-as com.djnitehawk.kcalc kill -9 <pid>`, not force-stop, which unbinds the
 listener), add `<boolean name="<id>" value="true" />` to `shared_prefs/kast_prompts.xml` via `run-as`, then
 `am start -n com.djnitehawk.kcalc/.MainActivity -a com.djnitehawk.kcalc.ADD_EXPENSE --ei id <id> --el cents <n>

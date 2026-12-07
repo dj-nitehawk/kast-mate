@@ -25,6 +25,14 @@ private const val LAST_POST_TIME = "lastPostTime"
 /** Matches e.g. "$8.12 spent at UBER EATS" in a KAST transaction notification. */
 private val spentPattern = Regex("""\$([\d,]+(?:\.\d{1,2})?) spent at (.+)""")
 
+/**
+ * A KAST notification, or a test one posted over adb with
+ * `adb shell "cmd notification post -t KAST <tag> '\$8.12 spent at Test Cafe'"`.
+ * Only adb can post as the shell, so this lets any build be tested without a real purchase.
+ */
+private fun isKast(sbn: StatusBarNotification) = sbn.packageName == KAST_PACKAGE ||
+    sbn.packageName == "com.android.shell" && sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == "KAST"
+
 /** Watches KAST notifications and asks whether each purchase should be added to the budget. */
 class KastListener : NotificationListenerService() {
     companion object {
@@ -48,13 +56,13 @@ class KastListener : NotificationListenerService() {
         connected = this
         val lastSeen = listenerState(this).getLong(LAST_POST_TIME, 0)
         activeNotifications.orEmpty()
-            .filter { it.packageName == KAST_PACKAGE && it.postTime > lastSeen }
+            .filter { isKast(it) && it.postTime > lastSeen }
             .sortedBy { it.postTime }
             .forEach(::onNotificationPosted)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName != KAST_PACKAGE) return
+        if (!isKast(sbn)) return
         val state = listenerState(this)
         if (sbn.postTime > state.getLong(LAST_POST_TIME, 0)) {
             state.edit().putLong(LAST_POST_TIME, sbn.postTime).apply()

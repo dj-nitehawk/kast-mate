@@ -36,10 +36,12 @@ class KastImportTest : AppTest() {
     }
 
     @Suppress("DEPRECATION") // the only public constructor
-    private fun sbn(text: String, postTime: Long = 1_000, pkg: String = KAST, id: Int = nextId++, bigText: String? = null) =
+    private fun sbn(
+        text: String, postTime: Long = 1_000, pkg: String = KAST, id: Int = nextId++, bigText: String? = null, title: String? = null,
+    ) =
         StatusBarNotification(
             pkg, pkg, id, null, 10_123, 0, 0,
-            Notification.Builder(app, "kast").setContentText(text)
+            Notification.Builder(app, "kast").setContentText(text).setContentTitle(title)
                 .apply { bigText?.let { setStyle(Notification.BigTextStyle().bigText(it)) } }
                 .build(),
             Process.myUserHandle(), postTime,
@@ -120,6 +122,17 @@ class KastImportTest : AppTest() {
         listener.onNotificationPosted(sbn("$8.12 spent at UBER EATS", pkg = "com.example.other"))
         assertTrue(posted.isEmpty())
         assertEquals(0, lastPostTime)
+    }
+
+
+    @Test
+    fun acceptsAdbTestNotificationsTitledKast() {
+        listener.onNotificationPosted(sbn("$8.12 spent at Test Cafe", pkg = "com.android.shell", title = "Other"))
+        assertTrue(posted.isEmpty())
+
+        val sbn = sbn("$8.12 spent at Test Cafe", pkg = "com.android.shell", title = "KAST")
+        listener.onNotificationPosted(sbn)
+        assertEquals("Test Cafe", prompt(promptId(812, "Test Cafe", sbn)).extras.getCharSequence(Notification.EXTRA_TEXT))
     }
 
     @Test
