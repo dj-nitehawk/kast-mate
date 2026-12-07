@@ -124,7 +124,6 @@ class KastImportTest : AppTest() {
         assertEquals(0, lastPostTime)
     }
 
-
     @Test
     fun acceptsAdbTestNotificationsTitledKast() {
         listener.onNotificationPosted(sbn("$8.12 spent at Test Cafe", pkg = "com.android.shell", title = "Other"))
@@ -133,6 +132,12 @@ class KastImportTest : AppTest() {
         val sbn = sbn("$8.12 spent at Test Cafe", pkg = "com.android.shell", title = "KAST")
         listener.onNotificationPosted(sbn)
         assertEquals("Test Cafe", prompt(promptId(812, "Test Cafe", sbn)).extras.getCharSequence(Notification.EXTRA_TEXT))
+
+        // Caught up on when the listener connects, like KAST's own.
+        val missed = sbn("$3.00 spent at Test Shop", postTime = 2_000, pkg = "com.android.shell", title = "KAST")
+        shadowListener.addActiveNotification(missed)
+        listener.onListenerConnected()
+        assertNotNull(prompt(promptId(300, "Test Shop", missed)))
     }
 
     @Test

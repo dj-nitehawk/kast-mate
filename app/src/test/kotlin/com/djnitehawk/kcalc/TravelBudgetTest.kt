@@ -463,7 +463,6 @@ class TravelBudgetTest : ComposeTest() {
         assertEquals("food", budget.expenses.single().category)
     }
 
-
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text widths; legacy graphics makes every name fit
     fun categoryGridWrapsWhatDoesNotFitAndSpansEachRow() {
@@ -480,7 +479,6 @@ class TravelBudgetTest : ComposeTest() {
         assertEquals(f.left, g.left) // and every row spans the box, a name too long for it included
         assertEquals(t.right, g.right)
     }
-
 
     @Test
     fun expenseDialogScrollsToCategoriesThatDoNotFit() {
@@ -517,8 +515,10 @@ class TravelBudgetTest : ComposeTest() {
         compose.onNodeWithText("Save").assertDoesNotExist() // nothing to save until the text is edited
         compose.onNode(hasText("Food") and !hasSetTextAction()).performClick().assertIsSelected()
 
-        // The pick alone saves, after a pause that shows it selected.
+        // The pick alone saves, after a pause that shows it selected. Taps meanwhile can't undo it.
         assertNull(budget.expenses.single().category)
+        compose.onNode(hasText("Food") and !hasSetTextAction()).performClick().assertIsSelected()
+        compose.onNodeWithText("Save").assertDoesNotExist()
         compose.mainClock.advanceTimeBy(PICK_PAUSE)
         compose.onNodeWithText("Select Category").assertDoesNotExist()
         assertEquals("food", budget.expenses.single().category)
@@ -576,6 +576,24 @@ class TravelBudgetTest : ComposeTest() {
     }
 
     @Test
+    fun kastPickMadeWithAnInvalidAmountKeepsSave() {
+        budget.updateCategories(listOf(food), 10_000)
+        val imported = budget.addExpense(812, "UBER EATS", null)
+        show()
+
+        compose.runOnIdle { host.scrollToId = imported.id }
+        compose.onNodeWithText("Amount").performTextReplacement("")
+        compose.onNode(hasText("Food") and !hasSetTextAction()).performClick()
+        // Back to the imported amount: the text matches the import, but the pick is still unsaved.
+        compose.onNodeWithText("Amount").performTextReplacement("8.12")
+        compose.mainClock.advanceTimeBy(PICK_PAUSE)
+        compose.onNodeWithText("Save").performClick()
+
+        assertEquals("food", budget.expenses.single().category)
+        assertEquals(812, budget.expenses.single().cents)
+    }
+
+    @Test
     fun kastSaveHidesWhenTheEditIsUndone() {
         budget.updateCategories(listOf(food), 10_000)
         val imported = budget.addExpense(812, "UBER EATS", null)
@@ -586,6 +604,20 @@ class TravelBudgetTest : ComposeTest() {
         compose.onNodeWithText("Save").assertIsDisplayed()
         compose.onNodeWithText("Description").performTextReplacement("UBER EATS")
         compose.onNodeWithText("Save").assertDoesNotExist()
+    }
+
+    @Test
+    fun kastDismissDropsTheEdits() {
+        budget.updateCategories(listOf(food), 10_000)
+        val imported = budget.addExpense(812, "UBER EATS", null)
+        show()
+
+        compose.runOnIdle { host.scrollToId = imported.id }
+        compose.onNodeWithText("Description").performTextReplacement("Dinner")
+        compose.onNodeWithText("Dismiss").performClick()
+
+        compose.onNodeWithText("Select Category").assertDoesNotExist()
+        assertEquals(imported, budget.expenses.single())
     }
 
     @Test

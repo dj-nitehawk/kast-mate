@@ -88,9 +88,10 @@ internal fun CategoriesDialog(
     onSave: (categories: List<Category>, totalChange: Long, payday: Int) -> Unit,
 ) {
     val home = !store.travel
+    val today = rememberToday()
     var payday by rememberSaveable { mutableIntStateOf(store.payday) }
     // As at opening, like the field: a KAST Add while the dialog is open moves the balance, and saving must keep that.
-    val total = rememberSaveable { if (home) store.balance else store.periodBudget() }
+    val total = rememberSaveable { if (home) store.balance else store.periodBudget(today) }
     // Without categories, home's balance is focused and selected, since retyping it is the only edit there. With them,
     // the dialog may be opened for a category instead, so it opens without the keyboard.
     val focusTotal = remember { home && store.categories.isEmpty() }
@@ -118,9 +119,9 @@ internal fun CategoriesDialog(
     val newTotal = parseMoney(totalText.text)
     val categories = drafts.map { Category(it.id, it.name.trim(), parseMoney(it.amount) ?: 0, it.icon.ifEmpty { null }) }
     val balance = store.balance + (newTotal ?: total) - total
-    val breakdown = store.categoryBreakdown(categories, balance, payday = payday)
+    val breakdown = store.categoryBreakdown(categories, balance, today, payday)
     val pool = breakdown.unallocated
-    val overallocated = store.overallocated(breakdown, balance, payday)
+    val overallocated = store.overallocated(breakdown, balance, payday, today)
     // Rows added and left empty are dropped on save rather than blocking it.
     val saved = store.categories.map { it.id }.toSet()
     val dropped = drafts.map { it.id !in saved && it.name.isBlank() && it.amount.isBlank() }
@@ -184,7 +185,7 @@ internal fun CategoriesDialog(
                         color = if (overallocated) colors.error else colors.onSurfaceVariant,
                     )
                     if (home) {
-                        val month = store.budgetMonth(payday = payday)
+                        val month = store.budgetMonth(today, payday)
                         Text(
                             dayRange(month.start, month.endInclusive),
                             Modifier.width(paydayWidth),

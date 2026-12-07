@@ -1034,8 +1034,10 @@ private fun ExpenseDialog(
         properties = DialogProperties(decorFitsSystemWindows = false),
         modifier = Modifier.safeDrawingPadding(),
         confirmButton = {
-            // An untouched import has nothing to save but a category, which saves on its own.
-            if (!pickingCategory || edited) TextButton(onClick = ::save, enabled = valid) { Text(if (expense == null) "Add" else "Save") }
+            // An untouched import has nothing to save but a category, which saves on its own. One picked while the amount
+            // was invalid didn't, so it keeps Save until saved.
+            val unsavedPick = category != expense?.category && !closing
+            if (!pickingCategory || edited || unsavedPick) TextButton(onClick = ::save, enabled = valid) { Text(if (expense == null) "Add" else "Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(if (pickingCategory) "Dismiss" else "Cancel") } },
     ) {

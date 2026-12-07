@@ -41,15 +41,16 @@ Tests live in `app/src/test/kotlin/com/djnitehawk/kcalc/` and run on Robolectric
   (`recent + n`), since loading drops months before the last 3.
 - Reading plain (non-semantics) state right after a UI action may need `compose.waitForIdle()`: effects run a frame
   later.
+- Delays in composition run on the test's `mainClock`: advance it past them (e.g. `PICK_PAUSE`) rather than waiting.
 - Robolectric's default (legacy) graphics measures text far narrower than a device, so tests that depend on text
   width (wrapping, ellipsis) need `@GraphicsMode(GraphicsMode.Mode.NATIVE)` on the test.
 
 Changes visible only on the device (layout, real notifications) still need a manual check on the phone. To run the
 full listener flow (parse, prompt, Add / Ignore) without a real purchase on any build, post
 `adb shell "cmd notification post -t KAST <unique-tag> '\$8.12 spent at Test Cafe'"`: `isKast` accepts shell
-notifications titled `KAST` (listener access must be granted; Add records a real expense). The Add path alone can be faked on a debug
-build: with kCalc's process dead (`run-as com.djnitehawk.kcalc kill -9 <pid>`, not force-stop, which unbinds the
-listener), add `<boolean name="<id>" value="true" />` to `shared_prefs/kast_prompts.xml` via `run-as`, then
+notifications titled `KAST` (listener access must be granted; Add records a real expense). The Add path alone can be
+faked on a debug build: with kCalc's process dead (`run-as com.djnitehawk.kcalc kill -9 <pid>`, not force-stop, which
+unbinds the listener), add `<boolean name="<id>" value="true" />` to `shared_prefs/kast_prompts.xml` via `run-as`, then
 `am start -n com.djnitehawk.kcalc/.MainActivity -a com.djnitehawk.kcalc.ADD_EXPENSE --ei id <id> --el cents <n>
 --es description <text>` (optional `--el time <ms>`).
 

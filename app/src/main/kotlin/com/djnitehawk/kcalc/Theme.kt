@@ -180,10 +180,10 @@ fun OverflowMenuItem(text: String, @DrawableRes icon: Int, onClick: () -> Unit, 
     )
 }
 
-
 /**
- * [AlertDialog]'s look and slots, but with 4dp around the buttons where it fixes 24dp, leaving more room for content.
- * Every dialog uses it so the button bars match. [text] can scroll: it shrinks to what's left of the dialog's height.
+ * [AlertDialog]'s look, with a plain-string title and its text and button slots, but 4dp around the buttons where it
+ * fixes 24dp, leaving more room for content. Every dialog uses it so the button bars match. [text] can scroll: it
+ * shrinks to what's left of the dialog's height.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
