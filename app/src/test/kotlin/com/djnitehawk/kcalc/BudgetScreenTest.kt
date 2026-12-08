@@ -431,16 +431,31 @@ class BudgetScreenTest : ComposeTest() {
         val other = budget.weeklyBreakdown(today)[if (current > 0) current - 1 else current + 1]
         budget.addExpense(500, "Bowling", null, time = millis(other.start), category = "fun")
         show()
-        val empty = SemanticsMatcher("empty") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "No expenses to show" }
+        val empty = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "No expenses to show")
+        val pickable = SemanticsMatcher("pickable") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Show only these expenses" }
 
-        // Upcoming weeks and started ones without spending.
+        // Upcoming weeks and started ones without spending, whose long press still edits the budget.
         compose.onNodeWithContentDescription("Show breakdown").performClick()
         compose.onAllNodes(empty).assertCountEquals(budget.weeklyBreakdown(today).count { it.start > today || it.expenses.isEmpty() })
         compose.onAllNodes(empty).onFirst().performClick()
         compose.onNodeWithContentDescription("Hide breakdown", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Recent expenses").assertExists()
+        compose.onAllNodes(empty).onFirst().performTouchInput { longClick() }
+        compose.onNodeWithText("Remaining balance").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
 
-        // With this week picked, Fun has nothing left to show.
+        // With Fun picked, this week (only Food's lunch) has nothing to show.
+        compose.onNodeWithText("This week", substring = true).performTouchInput { swipeLeft() }
+        compose.onNodeWithText("Fun").assert(pickable).performClick()
+        compose.onNodeWithText("Fun").performTouchInput { swipeRight() }
+        compose.onNodeWithText("This week", substring = true).assert(empty).performClick()
+        compose.onNodeWithContentDescription("Hide breakdown", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Fun expenses this month").assertExists()
+
+        // With this week picked instead, Fun has nothing left to show.
+        compose.onNodeWithText("This week", substring = true).performTouchInput { swipeLeft() }
+        compose.onNodeWithText("Fun").performClick()
+        compose.onNodeWithText("Food").performTouchInput { swipeRight() }
         compose.onNodeWithText("This week", substring = true).performClick()
         compose.onNodeWithText("This week", substring = true).performTouchInput { swipeLeft() }
         compose.onNodeWithText("Fun").assert(empty).performClick()
@@ -497,6 +512,17 @@ class BudgetScreenTest : ComposeTest() {
         show()
         compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performTouchInput { swipeDown() }
         compose.onNodeWithContentDescription("Hide weekly breakdown", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun clearAllDropsThePicks() {
+        budget.addExpense(1_000, "Coffee", null, time = millis(LocalDate.now()))
+        show()
+        compose.onNodeWithContentDescription("Show weekly breakdown").performClick()
+        compose.onNodeWithText("This week", substring = true).performClick()
+        menu("Clear All")
+        compose.onNodeWithText("Clear").performClick()
+        compose.onNodeWithText("Recent expenses").assertExists()
     }
 
     @Test

@@ -85,14 +85,14 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -104,6 +104,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -462,6 +463,8 @@ fun BudgetScreen(
                 TextButton(
                     onClick = {
                         store.clearAll()
+                        // Nothing is left to pick, and a kept pick would title the empty log.
+                        showAll()
                         snackbarHostState.currentSnackbarData?.dismiss()
                         confirmingClear = false
                     },
@@ -970,10 +973,14 @@ private fun Modifier.pickable(picked: Boolean, onClick: (() -> Unit)?, onLongCli
     return graphicsLayer { translationX = shake.value.dp.toPx() }
         .clip(shape)
         .then(if (picked) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
-        .semantics { selected = picked }
+        .semantics {
+            selected = picked
+            // A state rather than a click label, which TalkBack reads as "Double-tap to …".
+            if (onClick == null) stateDescription = "No expenses to show"
+        }
         .combinedClickable(
             onClickLabel = when {
-                onClick == null -> "No expenses to show"
+                onClick == null -> null
                 picked -> "Show all expenses"
                 else -> "Show only these expenses"
             },
