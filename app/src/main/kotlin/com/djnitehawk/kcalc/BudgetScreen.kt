@@ -74,6 +74,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,6 +85,9 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -93,6 +97,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -109,6 +114,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -226,6 +232,26 @@ fun BudgetScreen(
         else -> store.expenses
     }
 
+    // Pulling the log down past its top expands the card, as tapping it does.
+    val hasBreakdown by rememberUpdatedState(weeks != null || categories != null)
+    val pullThreshold = with(LocalDensity.current) { 48.dp.toPx() }
+    val pullToExpand = remember(pullThreshold) {
+        object : NestedScrollConnection {
+            var pulled = 0f
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                pulled = if (source == NestedScrollSource.UserInput && available.y > 0) pulled + available.y else 0f
+                if (pulled > pullThreshold && hasBreakdown) showingBreakdown = true
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                pulled = 0f
+                return Velocity.Zero
+            }
+        }
+    }
+
     fun delete(expense: Expense) {
         if (!store.deleteExpense(expense)) return
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -290,7 +316,7 @@ fun BudgetScreen(
                 editingId = it.id
                 pickingCategory = false
             },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).nestedScroll(pullToExpand),
         ) {
             Card(
                 Modifier

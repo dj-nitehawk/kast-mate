@@ -33,6 +33,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextRange
@@ -488,6 +489,14 @@ class BudgetScreenTest : ComposeTest() {
         compose.waitForIdle()
         compose.onNodeWithText("Recent expenses").assertDoesNotExist() // scrolled past the header
         compose.onNodeWithText("Oldest").assertIsDisplayed()
+    }
+
+    @Test
+    fun pullingTheLogDownExpandsTheCard() {
+        budget.addExpense(1_000, "Coffee", null, time = millis(LocalDate.now()))
+        show()
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performTouchInput { swipeDown() }
+        compose.onNodeWithContentDescription("Hide weekly breakdown", useUnmergedTree = true).assertExists()
     }
 
     @Test
