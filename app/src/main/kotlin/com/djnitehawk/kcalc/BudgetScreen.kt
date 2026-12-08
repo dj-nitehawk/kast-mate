@@ -9,8 +9,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -85,6 +87,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -149,8 +152,9 @@ fun BudgetScreen(
     var pickingCategory by rememberSaveable { mutableStateOf(false) }
     // KAST imports whose category pickers wait for an open dialog to close, so dialogs don't stack. Oldest first.
     var pendingPicks by rememberSaveable { mutableStateOf(listOf<String>()) }
-    // The week (by start, so a payday change or a new month can't move it onto another, maybe upcoming, week) or
-    // category picked in the balance card's breakdown, whose expenses alone show in the log.
+    // The week (by start, so a payday change or a new month can't move it onto another, maybe upcoming, week) and
+    // category picked in the balance card's breakdown, whose shared expenses alone show in the log. They outlive
+    // collapsing the card and swiping its pages, so the log can have the room while filtered.
     var filterWeek by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     var filterCategory by rememberSaveable { mutableStateOf<String?>(null) }
     fun showAll() {
@@ -213,10 +217,13 @@ fun BudgetScreen(
     val pickedWeek = weeks?.withIndex()?.find { it.value.start == filterWeek }
     // Only this month's at home, as the breakdown counts them. Null once its category is deleted.
     val pickedCategory = categories?.categories?.find { it.category.id == filterCategory }
-    // Collapsing the card or swiping to the other page hides the pick, so the log shouldn't stay filtered by it.
-    LaunchedEffect(showingBreakdown, pager.settledPage) {
-        if (!showingBreakdown || pager.settledPage != 0) filterWeek = null
-        if (!showingBreakdown || pager.settledPage != pager.pageCount - 1) filterCategory = null
+    // Each page offers only picks that leave something to show with the other page's pick.
+    val inPickedWeek = { e: Expense -> pickedWeek == null || e.day() in pickedWeek.value.start..pickedWeek.value.end }
+    val inPickedCategory = { e: Expense -> pickedCategory == null || e.category == pickedCategory.category.id }
+    val shown = when {
+        pickedWeek != null -> pickedWeek.value.expenses.filter(inPickedCategory)
+        pickedCategory != null -> pickedCategory.expenses
+        else -> store.expenses
     }
 
     fun delete(expense: Expense) {
@@ -274,7 +281,7 @@ fun BudgetScreen(
         ExpenseLog(
             store.categories,
             empty = store.expenses.isEmpty(),
-            pickedWeek?.value?.expenses ?: pickedCategory?.expenses ?: store.expenses,
+            shown,
             calc,
             listState,
             today,
@@ -337,9 +344,9 @@ fun BudgetScreen(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         if (page == 0 && weeks != null) {
-                                            WeekBreakdownList(weeks, pickedWeek, today, calc, editBudget, onPick = { filterWeek = it })
+                                            WeekBreakdownList(weeks, pickedWeek, today, calc, editBudget, fits = inPickedCategory, onPick = { filterWeek = it })
                                         } else {
-                                            categories?.let { CategoryBreakdownList(it, pickedCategory, calc, editBudget, onPick = { id -> filterCategory = id }) }
+                                            categories?.let { CategoryBreakdownList(it, pickedCategory, calc, editBudget, fits = inPickedWeek, onPick = { id -> filterCategory = id }) }
                                         }
                                     }
                                 }
@@ -363,6 +370,7 @@ fun BudgetScreen(
             }
             Text(
                 when {
+                    pickedWeek != null && pickedCategory != null -> "${pickedCategory.category.name} expenses in week ${pickedWeek.index + 1}"
                     pickedWeek != null -> "Week ${pickedWeek.index + 1} expenses"
                     pickedCategory == null -> "Recent expenses"
                     store.travel -> "${pickedCategory.category.name} expenses"
@@ -696,7 +704,8 @@ internal fun dayRange(start: LocalDate, end: LocalDate): String {
 
 /**
  * A week in the balance card's breakdown: just its allowance before it starts, then progress and what's left or saved.
- * [onClick] makes a started week tappable, and [picked] outlines it as the one filtering the log.
+ * [onClick] picks a started week (without it, or before the week starts, a tap shakes it), and [picked] outlines it as
+ * the one filtering the log.
  */
 @Composable
 private fun WeekSummary(
@@ -711,7 +720,13 @@ private fun WeekSummary(
     val colors = MaterialTheme.colorScheme
     val label = "Week $number · ${dayRange(week.start, week.end)}"
     if (week.start > today) {
-        BreakdownLine(label, formatMoney(week.allotment), calc.localAmount(week.allotment, spendable = true), tile = true)
+        BreakdownLine(
+            label,
+            formatMoney(week.allotment),
+            calc.localAmount(week.allotment, spendable = true),
+            tile = true,
+            modifier = Modifier.pickable(picked = false, onClick = null, onLongClick),
+        )
         return
     }
     val current = today <= week.end
@@ -738,8 +753,8 @@ private fun WeekSummary(
 }
 
 /**
- * A breakdown tile's tap: a [picked] tile unpicks, any other picks [key] if it [hasExpenses] (nothing to list for one
- * with no spending), else the tile isn't tappable.
+ * A breakdown tile's tap: a [picked] tile unpicks, any other picks [key] if it [hasExpenses] to show, else null, which
+ * [pickable] answers with a shake.
  */
 private fun <K> pickClick(key: K, picked: Boolean, hasExpenses: Boolean, onPick: (K?) -> Unit): (() -> Unit)? = when {
     picked -> { { onPick(null) } }
@@ -748,8 +763,8 @@ private fun <K> pickClick(key: K, picked: Boolean, hasExpenses: Boolean, onPick:
 }
 
 /**
- * The balance card's week breakdown. Tapping a week with spending picks its start through [onPick], leaving only
- * [picked] (indexed, to keep its number) until it is tapped again.
+ * The balance card's week breakdown. Tapping a week with spending that [fits] the picked category picks its start
+ * through [onPick], leaving only [picked] (indexed, to keep its number) until it is tapped again.
  */
 @Composable
 private fun WeekBreakdownList(
@@ -758,6 +773,7 @@ private fun WeekBreakdownList(
     today: LocalDate,
     calc: CalcStore,
     onLongClick: () -> Unit,
+    fits: (Expense) -> Boolean,
     onPick: (LocalDate?) -> Unit,
 ) {
     if (picked != null) {
@@ -766,14 +782,14 @@ private fun WeekBreakdownList(
         return
     }
     weeks.forEachIndexed { index, week ->
-        WeekSummary(index + 1, week, today, calc, onLongClick, onClick = pickClick(week.start, picked = false, hasExpenses = week.expenses.isNotEmpty(), onPick = onPick))
+        WeekSummary(index + 1, week, today, calc, onLongClick, onClick = pickClick(week.start, picked = false, hasExpenses = week.expenses.any(fits), onPick = onPick))
     }
 }
 
 /**
  * The balance card's category breakdown: each category (most spent first, ties in saved order), then spending in
- * none, then the unallocated pool. Tapping a category with spending picks it through [onPick], leaving only [picked]
- * until it is tapped again.
+ * none, then the unallocated pool. Tapping a category with spending that [fits] the picked week picks it through
+ * [onPick], leaving only [picked] until it is tapped again.
  */
 @Composable
 private fun CategoryBreakdownList(
@@ -781,6 +797,7 @@ private fun CategoryBreakdownList(
     picked: CategorySpend?,
     calc: CalcStore,
     onLongClick: () -> Unit,
+    fits: (Expense) -> Boolean,
     onPick: (String?) -> Unit,
 ) {
     if (picked != null) {
@@ -788,7 +805,7 @@ private fun CategoryBreakdownList(
         return
     }
     breakdown.categories.sortedByDescending { it.spent }.forEach { spend ->
-        CategorySummary(spend, calc, onLongClick, onClick = pickClick(spend.category.id, picked = false, hasExpenses = spend.expenses.isNotEmpty(), onPick = onPick))
+        CategorySummary(spend, calc, onLongClick, onClick = pickClick(spend.category.id, picked = false, hasExpenses = spend.expenses.any(fits), onPick = onPick))
     }
     if (breakdown.uncategorized.isNotEmpty()) {
         BreakdownLine(
@@ -900,21 +917,42 @@ private fun PickableTile(
 }
 
 /**
- * Lets a breakdown tile be tapped to filter the log by it, or once [picked], to show everything again. Picked shows as
- * an outline rather than a fill, since any container fill hides the badges colored like it. A tappable tile would
- * swallow the card's long press, so it takes [onLongClick] too.
+ * Lets a breakdown tile be tapped to filter the log by it, or once [picked], to show everything again. Without
+ * [onClick] there's nothing to show, so a tap shakes the tile instead; either way the tap doesn't reach the card, which
+ * would collapse. Picked shows as an outline rather than a fill, since any container fill hides the badges colored like
+ * it. A tappable tile would swallow the card's long press, so it takes [onLongClick] too.
  */
 @Composable
 private fun Modifier.pickable(picked: Boolean, onClick: (() -> Unit)?, onLongClick: () -> Unit): Modifier {
-    if (onClick == null) return this
     val shape = MaterialTheme.shapes.medium
-    return clip(shape)
+    val shake = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val shakeOff: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.Reject)
+        scope.launch {
+            shake.animateTo(0f, keyframes {
+                durationMillis = 300
+                (-8f) at 50
+                8f at 100
+                (-6f) at 150
+                6f at 200
+                (-3f) at 250
+            })
+        }
+    }
+    return graphicsLayer { translationX = shake.value.dp.toPx() }
+        .clip(shape)
         .then(if (picked) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
         .semantics { selected = picked }
         .combinedClickable(
-            onClickLabel = if (picked) "Show all expenses" else "Show only these expenses",
+            onClickLabel = when {
+                onClick == null -> "No expenses to show"
+                picked -> "Show all expenses"
+                else -> "Show only these expenses"
+            },
             onLongClick = onLongClick,
-            onClick = onClick,
+            onClick = onClick ?: shakeOff,
         )
 }
 
@@ -923,10 +961,17 @@ private fun Modifier.pickable(picked: Boolean, onClick: (() -> Unit)?, onLongCli
  * sets it on the neutral tile, for upcoming weeks among the other weeks' tiles.
  */
 @Composable
-private fun BreakdownLine(label: String, amount: String, local: String?, error: Boolean = false, tile: Boolean = false) {
+private fun BreakdownLine(
+    label: String,
+    amount: String,
+    local: String?,
+    error: Boolean = false,
+    tile: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .then(if (tile) Modifier.breakdownTile(colors.surfaceContainerLow) else Modifier.padding(horizontal = 12.dp, vertical = 4.dp)),
         verticalAlignment = Alignment.CenterVertically,

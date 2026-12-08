@@ -34,6 +34,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.Lifecycle
 import org.junit.Assert.assertEquals
@@ -393,11 +394,7 @@ class BudgetScreenTest : ComposeTest() {
         compose.onNodeWithText("Recent expenses").assertExists()
         assertTrue(logShows("Old lunch"))
 
-        // Swiping to the categories hides the pick, so it stops filtering.
-        compose.onNodeWithText("This week", substring = true).performClick()
         compose.onNodeWithText("This week", substring = true).performTouchInput { swipeLeft() }
-        compose.onNodeWithText("Recent expenses").assertExists()
-
         compose.onNodeWithText("Food").performClick()
         compose.onNodeWithText("Food expenses this month").assertExists()
         compose.onNodeWithText("Unallocated").assertDoesNotExist()
@@ -405,10 +402,51 @@ class BudgetScreenTest : ComposeTest() {
         assertFalse(logShows("Coffee"))
         assertFalse(logShows("Old lunch")) // not counted in this month's Food
 
-        // Collapsing the card hides the pick, so it stops filtering.
+        // Swiping back keeps the category, and a week narrows it further.
+        compose.onNodeWithText("Food").performTouchInput { swipeRight() }
+        compose.onNodeWithText("Food expenses this month").assertExists()
+        compose.onNodeWithText("This week", substring = true).performClick()
+        compose.onNodeWithText("Food expenses in week ${current + 1}").assertExists()
+        assertTrue(logShows("Lunch"))
+        assertFalse(logShows("Coffee"))
+
+        // Collapsing the card keeps both picks.
         compose.onNodeWithContentDescription("Hide breakdown", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Food expenses in week ${current + 1}").assertExists()
+        assertFalse(logShows("Coffee"))
+
+        compose.onNodeWithContentDescription("Show breakdown").performClick()
+        compose.onNodeWithText("This week", substring = true).performClick()
+        compose.onNodeWithText("Food expenses this month").assertExists()
+    }
+
+    @Test
+    fun tilesWithNothingToShowShakeAndKeepTheCardOpen() {
+        val today = LocalDate.now()
+        budget.updateCategories(listOf(Category("food", "Food", 10_000), Category("fun", "Fun", 0)), 0)
+        budget.addExpense(4_000, "Lunch", null, time = millis(today), category = "food")
+        val current = budget.weeklyBreakdown(today).indexOfFirst { today <= it.end }
+        // Fun's only spending is this month, but not this week.
+        val other = budget.weeklyBreakdown(today)[if (current > 0) current - 1 else current + 1]
+        budget.addExpense(500, "Bowling", null, time = millis(other.start), category = "fun")
+        show()
+        val empty = SemanticsMatcher("empty") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "No expenses to show" }
+
+        // Upcoming weeks and started ones without spending.
+        compose.onNodeWithContentDescription("Show breakdown").performClick()
+        compose.onAllNodes(empty).assertCountEquals(budget.weeklyBreakdown(today).count { it.start > today || it.expenses.isEmpty() })
+        compose.onAllNodes(empty).onFirst().performClick()
+        compose.onNodeWithContentDescription("Hide breakdown", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Recent expenses").assertExists()
-        assertTrue(logShows("Coffee"))
+
+        // With this week picked, Fun has nothing left to show.
+        compose.onNodeWithText("This week", substring = true).performClick()
+        compose.onNodeWithText("This week", substring = true).performTouchInput { swipeLeft() }
+        compose.onNodeWithText("Fun").assert(empty).performClick()
+        compose.onNodeWithContentDescription("Hide breakdown", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Week ${current + 1} expenses").assertExists()
+        compose.onNodeWithText("Food").performClick()
+        compose.onNodeWithText("Food expenses in week ${current + 1}").assertExists()
     }
 
     @Test
