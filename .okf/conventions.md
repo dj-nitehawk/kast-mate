@@ -19,8 +19,8 @@ tags: [conventions]
   open overnight, and a date read in composition never recomposes, so it goes stale until the screen is recreated.
 - Number formats use `Locale.US` symbols so input and display do not depend on the phone locale.
 - Expenses stay sorted newest first (`BudgetStore.insert` places by `time`); keep that when adding entries.
-- Network I/O runs in `withContext(Dispatchers.IO)` with plain `HttpURLConnection`; failures return null and the UI
-  falls back, never throws.
+- Network I/O runs in `withContext(Dispatchers.IO)` with plain `HttpURLConnection`. Visa failures return null for
+  fallback. Keep Drive failures distinct from a successful empty search so a failed lookup cannot create a duplicate.
 - Colors come from `MaterialTheme.colorScheme` roles (palette in `Theme.kt`), not hardcoded values; `primary` marks
   headline amounts and section labels.
 - The app is portrait only (`screenOrientation` in the manifest, owner choice); don't add landscape layouts.

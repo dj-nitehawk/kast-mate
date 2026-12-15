@@ -46,6 +46,8 @@ The user-visible name is **KASTmate** (launcher label, README, release APK name)
   (currency, amount, bank fee, exchange rate, fee settings).
 - **KAST notification import**: a `NotificationListenerService` reads notifications from the KAST app and posts an
   "Add expense?" prompt with Add / Ignore actions. Enabled from Budget ⋮ > "KAST Notifications".
+- **Backup & Restore** (Budget ⋮): opt-in manual or daily backup of both ledgers and calculator data to one private
+  Google Drive file, with confirmed replacement on restore. See [Persistence](#persistence).
 
 ## Layout
 All code is in one package, `app/src/main/kotlin/com/djnitehawk/kcalc/`:
@@ -58,6 +60,8 @@ All code is in one package, `app/src/main/kotlin/com/djnitehawk/kcalc/`:
 | `CalcScreen.kt` / `CalcStore.kt` | ATM and Card UI / currencies, fees, cost math, Visa rate fetch |
 | `CategoryIcon.kt` | Category icons and name-keyword detection |
 | `KastImport.kt` | `KastListener`, `ExpensePromptReceiver`, `handleExpensePrompt` |
+| `BackupDialog.kt` / `BackupStore.kt` | Google account selection, consent, restore, unique daily WorkManager job |
+| `DriveBackup.kt` / `BackupData.kt` | Drive authorization and file requests, versioned JSON snapshot and validation |
 | `Theme.kt` | Fixed teal color schemes (`darkColors` / `lightColors`, same Material tonal palettes; keep them in step), tabular-digit `typography`, and the shared overflow menu composables |
 
 Resources: `app/src/main/res/` (drawables, adaptive launcher icon in `mipmap-anydpi/`, window theme in
@@ -75,7 +79,7 @@ Resources: `app/src/main/res/` (drawables, adaptive launcher icon in `mipmap-any
   connected listener can cancel another app's notifications, so it's skipped while unbound).
 
 ## Persistence
-`SharedPreferences` only, JSON strings for structured values. Changing key names or JSON fields loses or breaks
+Local user data uses `SharedPreferences`, JSON strings for structured values. Changing key names or JSON fields loses or breaks
 existing user data on the phone (no migration layer). Read saved `Currency` / `CategoryIcon` names with
 `Currency.named` / `CategoryIcon.named` (null for an unknown name), never `valueOf`, which throws.
 
@@ -85,6 +89,13 @@ existing user data on the phone (no migration layer). Read saved `Currency` / `C
 | `calc` | `CalcStore` | `currency`, `amount`, `bankFee`, `fees` (JSON), `rate.<CURRENCY>` (JSON: `value`, `visaDay`, `time`) |
 | `kast_prompts` | `KastImport.kt` | Pending prompt ids awaiting Add / Ignore |
 | `kast_listener` | `KastListener` | `lastPostTime` (Long ms) of the newest KAST notification seen |
+| `backup` | `BackupStore` | Device-local Google account, file id, modified time, checksum, acceptance, automatic and failure flags. Excluded from Android backup and device transfer. |
+
+Drive's hidden `appDataFolder/KASTmate.json` (format version 1) contains only `budget` and `calc`. Keep
+`BackupData.decode` compatible when adding keys or changing formats. It validates both ledgers and restores the
+original preference types. Capture and apply between edits on Main, then reload both live stores. UI and worker
+serialize Drive operations. An existing file on a fresh connection or an unexpected file change requires review
+before uploads resume. Never back up Google tokens or replay device-specific notification state.
 
 ## Sources
 - `app/src/main/AndroidManifest.xml`

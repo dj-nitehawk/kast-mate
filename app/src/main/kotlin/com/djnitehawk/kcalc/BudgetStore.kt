@@ -151,13 +151,23 @@ class BudgetStore private constructor(context: Context) {
     fun switchMode(currency: String): String? {
         val leaving = currencyKey
         travel = !travel
+        loadLedger()
+        prefs.edit().putBoolean(KEY_TRAVEL, travel).putString(leaving, currency).apply()
+        return prefs.getString(currencyKey, null)
+    }
+
+    internal fun reload() {
+        travel = prefs.getBoolean(KEY_TRAVEL, false)
+        payday = prefs.getInt(KEY_HOME_PAYDAY, 1)
+        loadLedger()
+    }
+
+    private fun loadLedger() {
         balance = prefs.getLong(balanceKey, 0)
         expenses.clear()
         expenses.addAll(load())
         categories.clear()
         categories.addAll(loadCategories())
-        prefs.edit().putBoolean(KEY_TRAVEL, travel).putString(leaving, currency).apply()
-        return prefs.getString(currencyKey, null)
     }
 
     /**

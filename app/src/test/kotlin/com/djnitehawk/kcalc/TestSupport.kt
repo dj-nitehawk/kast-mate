@@ -20,7 +20,7 @@ abstract class AppTest {
 
     @Before
     fun resetAppState() {
-        listOf("budget", "calc", "kast_prompts", "kast_listener").forEach { prefs(it).edit().clear().commit() }
+        listOf("budget", "calc", "backup", "kast_prompts", "kast_listener").forEach { prefs(it).edit().clear().commit() }
         BudgetStore.reset()
         CalcStore.failedAt.clear()
         KastListener.connected = null

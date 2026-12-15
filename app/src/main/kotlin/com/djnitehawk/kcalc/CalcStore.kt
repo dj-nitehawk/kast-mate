@@ -5,6 +5,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -181,7 +182,7 @@ class CalcStore(
     var fetchFailed by mutableStateOf(false)
         private set
 
-    private val fetching = mutableStateListOf<Currency>()
+    private var fetching by mutableStateOf(mutableStateListOf<Currency>(), referentialEqualityPolicy())
 
     /** True while a Visa fetch for [currency] is running. */
     val isFetching get() = currency in fetching
@@ -198,6 +199,17 @@ class CalcStore(
         rate = loadRate(c)
         fetchFailed = false
         prefs.edit().putString(KEY_CURRENCY, c.name).putString(KEY_AMOUNT, amount).putString(KEY_BANK_FEE, bankFee).apply()
+    }
+
+    internal fun reload() {
+        fetching = mutableStateListOf()
+        failedAt.clear()
+        fetchFailed = false
+        currency = Currency.named(prefs.getString(KEY_CURRENCY, null)) ?: Currency.LKR
+        amount = prefs.getString(KEY_AMOUNT, null) ?: currency.formatInput(currency.defaultAmount.toDouble())
+        bankFee = prefs.getString(KEY_BANK_FEE, null) ?: "0"
+        fees = loadFees()
+        rate = loadRate(currency)
     }
 
     fun updateAmount(text: String) {
@@ -234,13 +246,15 @@ class CalcStore(
             fetchFailed = true
             return
         }
-        fetching += c
+        val requests = fetching
+        requests += c
         scope.launch {
             val fetched = try {
                 fetchRate(c)
             } finally {
-                fetching -= c
+                requests -= c
             }
+            if (requests !== fetching) return@launch // A restore superseded this request.
             if (fetched != null) saveRate(c, fetched) else failedAt[c] = System.currentTimeMillis()
             if (c == currency) { // the user may have switched currency while fetching
                 if (fetched != null) rate = fetched

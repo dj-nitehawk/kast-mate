@@ -37,6 +37,8 @@ Tests live in `app/src/test/kotlin/com/djnitehawk/kcalc/` and run on Robolectric
   `CalcStore.failedAt`, `KastListener.connected`) before every test; add any new prefs file or static state there.
 - Tests must never call Visa: build `CalcStore` with `testCalc`'s fake fetcher. `MainActivityTest` gets the real
   fetcher, so it caches a fresh rate first.
+- Backup tests use MockWebServer, injected Drive access and WorkManagerTestInitHelper. For Google OAuth client
+  registration and live checks with a separate test account, see [BUILDING.md](../BUILDING.md#google-drive-backup).
 - Home expenses that must survive a reload (`reloaded()`, `switchMode`, prefs written directly) need recent times
   (`recent + n`), since loading drops months before the last 3.
 - Reading plain (non-semantics) state right after a UI action may need `compose.waitForIdle()`: effects run a frame
@@ -54,9 +56,11 @@ unbinds the listener), add `<boolean name="<id>" value="true" />` to `shared_pre
 `am start -n com.djnitehawk.kcalc/.MainActivity -a com.djnitehawk.kcalc.ADD_EXPENSE --ei id <id> --el cents <n>
 --es description <text>` (optional `--el time <ms>`).
 
-Phone data is the user's real data. Around any live test over adb: back up the app's state first (all of it lives in
-`shared_prefs/`, reachable via `run-as`), clear it so the test starts from a clean slate, and restore the backup when
-testing ends. Kill kCalc's process before clearing or restoring, or its in-memory prefs can be written back over the
+Phone data is the user's real data. Around any live test over adb: back up the app's preferences first
+(`shared_prefs/`, reachable via `run-as`). WorkManager's schedule lives separately: keep automatic Drive uploads
+off while using sample data and restore the original schedule afterward. Clear preferences so the test starts
+from a clean slate, and restore the backup when testing ends. Kill kCalc's process before clearing or restoring,
+or its in-memory prefs can be written back over the
 files. Android restarts the process within a second to rebind `KastListener`, which can load the old prefs before the
 swap, so kill, write, then kill again before launching. To swap in sample data, replace only `budget.xml`: a zeroed
 `kast_listener` `lastPostTime` makes the listener prompt again for KAST notifications still in the shade.
@@ -69,6 +73,6 @@ and scale to 540 px wide.
 
 ## Dependencies
 Versions live in `build.gradle.kts` (AGP, Kotlin Compose plugin), `app/build.gradle.kts` (SDK levels, Compose BOM,
-`activity-compose`), and `gradle/wrapper/gradle-wrapper.properties`. Repositories are declared only in
+`activity-compose`, WorkManager, Google Play services auth), and `gradle/wrapper/gradle-wrapper.properties`. Repositories are declared only in
 `settings.gradle.kts` (`FAIL_ON_PROJECT_REPOS`). Newer Compose libraries may require raising `compileSdk` and
 installing that platform with `sdkmanager`.

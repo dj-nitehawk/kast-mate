@@ -152,6 +152,7 @@ fun BudgetScreen(
     modifier: Modifier = Modifier,
 ) {
     var showingBreakdown by rememberSaveable { mutableStateOf(false) }
+    var showingBackup by rememberSaveable { mutableStateOf(false) }
     var confirmingClear by rememberSaveable { mutableStateOf(false) }
     var editingCategories by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -202,7 +203,7 @@ fun BudgetScreen(
     }
 
     val editing = store.expenses.find { it.id == editingId }
-    val dialogOpen = editingCategories || confirmingClear || addingExpense || editing != null
+    val dialogOpen = showingBackup || editingCategories || confirmingClear || addingExpense || editing != null
     LaunchedEffect(pendingPicks, dialogOpen) {
         if (pendingPicks.isEmpty() || dialogOpen) return@LaunchedEffect
         editingId = pendingPicks.first()
@@ -294,6 +295,7 @@ fun BudgetScreen(
                             R.drawable.ic_notifications,
                             onClick = { notificationAccess.launch(Manifest.permission.POST_NOTIFICATIONS) },
                         )
+                        OverflowMenuItem("Backup & Restore", R.drawable.ic_cloud_done, onClick = { showingBackup = true })
                         HorizontalDivider(Modifier.padding(vertical = 4.dp))
                         OverflowMenuItem("Clear All", R.drawable.ic_delete, onClick = { confirmingClear = true }, destructive = true)
                     }
@@ -452,6 +454,22 @@ fun BudgetScreen(
                 store.updateCategories(categories, totalChange, payday)
                 editingCategories = false
             },
+        )
+    }
+
+    if (showingBackup) {
+        BackupDialog(
+            remember { BackupStore(context.applicationContext) },
+            store,
+            calc,
+            onRestored = {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                pendingPicks = emptyList()
+                showAll()
+                showingBreakdown = false
+                scope.launch { listState.scrollToItem(0) }
+            },
+            onDismiss = { showingBackup = false },
         )
     }
 

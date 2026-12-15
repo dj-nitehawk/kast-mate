@@ -25,6 +25,28 @@ The app is built from the command line with Gradle, no Android Studio.
 
 Output: `app/build/outputs/apk/debug/app-debug.apk`
 
+## Google Drive backup
+
+The app builds without Google credentials. To enable Drive access for an APK, register its signing certificate
+in the Google Cloud project used for KASTmate. Keep the same project for future releases so they can find the
+same [private app data](https://developers.google.com/workspace/drive/api/guides/appdata).
+
+1. For a single Google account, use [Personal mode](https://console.cloud.google.com/auth/overview/personal).
+   Only the creator can authorize Drive access. Select Android and enter the details below. For an External
+   project, configure branding and audience instead. [Testing grants expire after seven days](https://support.google.com/cloud/answer/15549945).
+2. Run `./gradlew :app:signingReport`. During setup or under [Clients](https://console.cloud.google.com/auth/clients) create an
+   Android OAuth client for package `com.djnitehawk.kcalc` and the SHA-1 of the APK's signing certificate. Register
+   debug and release separately. If the release key is only available in CI, use
+   `apksigner verify --print-certs KASTmate-<version>.apk` on an existing signed release to get its SHA-1.
+   [Android authorization](https://developer.android.com/identity/authorization) uses the package and certificate.
+   No OAuth secret or client ID belongs in the APK.
+3. Enable the [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) in that
+   project. The only Drive scope KASTmate uses is `https://www.googleapis.com/auth/drive.appdata`.
+
+For a live check, use a dedicated test project and account with sample expenses in both modes. Connect, enable automatic
+backup, change an expense and use Back Up Now. On a clean installation connect the same account, verify that it
+offers the existing backup, restore and check both ledgers and calculator settings. Avoid replacing a real backup.
+
 ## Test
 
 ```fish

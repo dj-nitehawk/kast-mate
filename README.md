@@ -52,6 +52,22 @@ The app has three tabs: **Budget**, **Card** and **ATM**.
 - When you're home, ⋮ > **Clear All** wipes the trip's expenses and total. Your categories stay, ready for the next
   trip.
 
+### Backup and restore
+
+Open **Budget ⋮ > Backup & Restore > Connect Google Drive** and choose a Google account. Turn on **Automatic Backup**
+to save immediately and then roughly once a day when online. Android can delay a run. **Back Up Now** also works
+with automatic backup off. Check **Last backup** in the same dialog.
+
+KASTmate keeps one file in its private Google Drive folder. It includes both budgets, saved expenses and their
+exchange rates, categories, payday, calculator settings and cached rates. The usual Home history limit still applies
+after restore (this budget month and the previous three). Travel keeps the whole trip.
+
+On a new phone or after reinstalling, connect the same account, choose **Restore Backup** and confirm. This replaces
+local data. If a different device updates the file, automatic uploads pause for review. **Disconnect** stops uploads
+on this phone and leaves the Drive file in place. Enable KAST notification access separately on each phone.
+
+Google Play services and a [configured build](BUILDING.md#google-drive-backup) are required for Drive backup.
+
 ### Card and ATM
 
 - Choose the currency you're spending in (over 40, from euros and yen to baht and rupees) and enter an amount, or

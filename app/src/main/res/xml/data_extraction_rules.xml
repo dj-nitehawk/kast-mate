@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <!-- A new installation must review the existing Drive file before scheduling uploads. -->
+    <cloud-backup>
+        <exclude domain="sharedpref" path="backup.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="backup.xml" />
+    </device-transfer>
+</data-extraction-rules>

@@ -7,6 +7,9 @@ tags: [gotcha, maintain]
 
 # Gotchas
 
+- After changing Google Cloud projects, Play services may return a cached token for the previous project.
+  Drive can reply with HTTP 403 `CONSUMER_INVALID`. Clear only the rejected token before reauthorizing.
+  Retry the file lookup once. Other 403s such as `SERVICE_DISABLED` need a configuration check.
 - Visa rates come from the undocumented endpoint behind Visa's old public calculator (`usa.visa.com/cmsapi/fx/rates`);
   it may change or start blocking requests (its calculator page now redirects to the new one below). Visa's
   Cloudflare accepts Android's default `HttpURLConnection` user agent but blocks some others (e.g. curl's default);
