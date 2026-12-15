@@ -32,7 +32,8 @@ The user-visible name is **KASTmate** (launcher label, README, release APK name)
 - **Categories** (⋮ > "Edit Budget" or long-press the balance card): each mode has its own list of user-made categories
   with allocations (reordered by dragging), edited in one dialog together with travel's trip total or home's remaining
   balance. Spent/left are derived from expenses (`BudgetStore.categoryBreakdown`): travel counts the whole trip, home
-  only the current budget month, so home allocations are monthly and start over each month. The unallocated pool is
+  only the current budget month, so home allocations are monthly and start over each month. Selecting a week filters
+  the category page to that week's spending and hides allocations. Edit Budget still uses the full month. The unallocated pool is
   `balance - sum of unspent allocations`, so overspending comes out of the pool. The dialog blocks saves (`BudgetStore.overallocated`) where allocations push
   the pool negative (or deeper, when overspending or a trip total below what's spent already did); without claiming
   allocations, the balance may go negative (owner choice). Clear All keeps categories; travel zeroes their allocations

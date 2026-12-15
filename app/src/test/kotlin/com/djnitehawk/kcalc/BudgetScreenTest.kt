@@ -365,6 +365,52 @@ class BudgetScreenTest : ComposeTest() {
     }
 
     @Test
+    fun pickedWeekShowsOnlyThatWeeksCategorySpending() {
+        val today = LocalDate.now()
+        budget.updateBalance(50_000)
+        budget.updateCategories(listOf(Category("food", "Food", 10_000), Category("fun", "Fun", 0)), 0)
+        // Put week 2 entirely in the past, with expenses on both edges and just outside them.
+        budget.updatePayday(today.minusDays(16).dayOfMonth)
+        val week = budget.weeklyBreakdown(today)[1]
+        budget.addExpense(4_000, "Dinner", null, time = millis(week.start.minusDays(1)), category = "food")
+        budget.addExpense(200, "Coffee", ExpenseRate("LKR", 250.0), time = millis(week.start), category = "food")
+        budget.addExpense(300, "Lunch", null, time = millis(week.end), category = "food")
+        budget.addExpense(700, "Movie", null, time = millis(week.end), category = "fun")
+        budget.addExpense(300, "Bus", null, time = millis(week.start))
+        budget.addExpense(800, "Taxi", null, time = millis(week.end.plusDays(1)))
+        show(testCalcWithRate(300.0))
+
+        compose.onNodeWithContentDescription("Show breakdown").performClick()
+        compose.onNodeWithText("Week 2 · ", substring = true).performClick()
+        compose.onNodeWithText("Week 2 · ", substring = true).performTouchInput { swipeLeft() }
+        compose.onNodeWithText("Week 2 · Category Spending").assertExists()
+        val funTile = compose.onNodeWithText("Fun").assertTextContains("$7.00 spent")
+        val foodTile = compose.onNodeWithText("Food").assertTextContains("$5.00 spent")
+        foodTile.assertTextContains("LKR 1,400.00") // Coffee at its recorded rate, Lunch at the current rate
+        assertTrue(funTile.getUnclippedBoundsInRoot().top < foodTile.getUnclippedBoundsInRoot().top)
+        compose.onNodeWithText("$3.00 spent").assertExists()
+        compose.onNodeWithText("Unallocated").assertDoesNotExist()
+        // Only the overall balance bar remains above the pager.
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertCountEquals(1)
+        compose.onNodeWithText(" left", substring = true).assertDoesNotExist()
+
+        foodTile.performClick()
+        compose.onNodeWithText("Food expenses in week 2").assertExists()
+        foodTile.assertTextContains("$5.00 spent")
+        compose.onNodeWithText("Fun").assertDoesNotExist()
+        foodTile.performClick()
+
+        compose.onNodeWithText("Food").performTouchInput { swipeRight() }
+        compose.onNodeWithText("Week 2 · ", substring = true).performClick()
+        compose.onNodeWithText("Week 2 · ", substring = true).performTouchInput { swipeLeft() }
+        compose.onNodeWithText("Category Spending", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("$45.00 of\u00A0$100.00").assertExists()
+        compose.onNodeWithText("$55.00 left").assertExists()
+        compose.onNodeWithText("$11.00 spent").assertExists()
+        compose.onNodeWithText("Unallocated").assertExists()
+    }
+
+    @Test
     fun tappingAWeekOrCategoryFiltersTheLog() {
         val today = LocalDate.now()
         budget.updateBalance(50_000)
@@ -458,7 +504,7 @@ class BudgetScreenTest : ComposeTest() {
         compose.onNodeWithText("Food").performTouchInput { swipeRight() }
         compose.onNodeWithText("This week", substring = true).performClick()
         compose.onNodeWithText("This week", substring = true).performTouchInput { swipeLeft() }
-        compose.onNodeWithText("Fun").assert(empty).performClick()
+        compose.onNodeWithText("Fun").assert(empty).assertTextContains("$0.00 spent").performClick()
         compose.onNodeWithContentDescription("Hide breakdown", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Week ${current + 1} expenses").assertExists()
         compose.onNodeWithText("Food").performClick()

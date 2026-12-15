@@ -225,8 +225,6 @@ fun BudgetScreen(
     val pickedWeek = weeks?.withIndex()?.find { it.value.start == filterWeek }
     // Only this month's at home, as the breakdown counts them. Null once its category is deleted.
     val pickedCategory = categories?.categories?.find { it.category.id == filterCategory }
-    // Each page offers only picks that leave something to show with the other page's pick.
-    val inPickedWeek = { e: Expense -> pickedWeek == null || e.day() in pickedWeek.value.start..pickedWeek.value.end }
     val inPickedCategory = { e: Expense -> pickedCategory == null || e.category == pickedCategory.category.id }
     val shown = when {
         pickedWeek != null -> pickedWeek.value.expenses.filter(inPickedCategory)
@@ -375,7 +373,7 @@ fun BudgetScreen(
                                         if (page == 0 && weeks != null) {
                                             WeekBreakdownList(weeks, pickedWeek, today, calc, editBudget, fits = inPickedCategory, onPick = { filterWeek = it })
                                         } else {
-                                            categories?.let { CategoryBreakdownList(it, pickedCategory, calc, editBudget, fits = inPickedWeek, onPick = { id -> filterCategory = id }) }
+                                            categories?.let { CategoryBreakdownList(it, pickedCategory, pickedWeek, calc, editBudget) { id -> filterCategory = id } }
                                         }
                                     }
                                 }
@@ -834,56 +832,71 @@ private fun WeekBreakdownList(
 }
 
 /**
- * The balance card's category breakdown: each category (most spent first, ties in saved order), then spending in
- * none, then the unallocated pool. Tapping a category with spending that [fits] the picked week picks it through
- * [onPick], leaving only [picked] until it is tapped again.
+ * Show spending in the picked week, or the full budget period with allocations. A picked category stays
+ * visible on its own until tapped again.
  */
 @Composable
 private fun CategoryBreakdownList(
     breakdown: CategoryBreakdown,
     picked: CategorySpend?,
+    week: IndexedValue<BudgetWeek>?,
     calc: CalcStore,
     onLongClick: () -> Unit,
-    fits: (Expense) -> Boolean,
     onPick: (String?) -> Unit,
 ) {
-    if (picked != null) {
-        CategorySummary(picked, calc, onLongClick, picked = true, onClick = pickClick(picked.category.id, picked = true, hasExpenses = true, onPick = onPick))
-        return
-    }
-    breakdown.categories.sortedByDescending { it.spent }.forEach { spend ->
-        CategorySummary(spend, calc, onLongClick, onClick = pickClick(spend.category.id, picked = false, hasExpenses = spend.expenses.any(fits), onPick = onPick))
-    }
-    if (breakdown.uncategorized.isNotEmpty()) {
-        BreakdownLine(
-            "Uncategorized",
-            "${formatMoney(breakdown.uncategorized.sumOf { it.cents })} spent",
-            calc.localAmount(breakdown.uncategorized),
+    val days = week?.value?.let { it.start..it.end }
+    fun List<Expense>.inWeek() = if (days == null) this else filter { it.day() in days }
+
+    if (week != null) {
+        Text(
+            "Week ${week.index + 1} · Category Spending",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
         )
     }
-    BreakdownLine(
-        "Unallocated",
-        formatMoney(breakdown.unallocated),
-        calc.localAmount(breakdown.unallocated, spendable = true),
-        error = breakdown.unallocated < 0,
-    )
+    val categories = if (picked == null) breakdown.categories else listOf(picked)
+    val spends = if (week == null) categories else categories.map { CategorySpend(it.category, it.expenses.inWeek()) }
+    spends.sortedByDescending { it.spent }.forEach { spend ->
+        CategorySummary(
+            spend, calc, onLongClick,
+            spentOnly = week != null || spend.tracked,
+            picked = picked != null,
+            onClick = pickClick(spend.category.id, picked != null, spend.expenses.isNotEmpty(), onPick),
+        )
+    }
+    if (picked != null) return
+    val uncategorized = breakdown.uncategorized.inWeek()
+    if (uncategorized.isNotEmpty()) {
+        BreakdownLine(
+            "Uncategorized",
+            "${formatMoney(uncategorized.sumOf { it.cents })} spent",
+            calc.localAmount(uncategorized),
+        )
+    }
+    if (week == null) {
+        BreakdownLine(
+            "Unallocated",
+            formatMoney(breakdown.unallocated),
+            calc.localAmount(breakdown.unallocated, spendable = true),
+            error = breakdown.unallocated < 0,
+        )
+    }
 }
 
 /**
- * A category: progress, then what's left of its allocation or how far over it is. One with nothing allocated is
- * only tracked, so it shows what was spent, like Uncategorized, rather than overspending. [onClick] makes it tappable,
- * and [picked] outlines it as the one filtering the log.
+ * Weekly totals and categories without an allocation show [spentOnly]. Otherwise show progress and
+ * what's left or over. [picked] outlines the category filtering the log.
  */
 @Composable
 private fun CategorySummary(
     spend: CategorySpend,
     calc: CalcStore,
     onLongClick: () -> Unit,
-    picked: Boolean = false,
-    onClick: (() -> Unit)? = null,
+    spentOnly: Boolean,
+    picked: Boolean,
+    onClick: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
-    val left = spend.left
     // A tile like the current week's, in a neutral tone, so neighboring categories don't run together.
     PickableTile(colors.surfaceContainerLow, picked, onClick, onLongClick) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -896,14 +909,15 @@ private fun CategorySummary(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (spend.tracked) {
+            if (spentOnly) {
                 Column(horizontalAlignment = Alignment.End) {
                     Text("${formatMoney(spend.spent)} spent", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     LocalAmount(calc.localAmount(spend.expenses))
                 }
             }
         }
-        if (!spend.tracked) {
+        if (!spentOnly) {
+            val left = spend.left
             SpendProgress(
                 spend.spent,
                 spend.category.allocated,

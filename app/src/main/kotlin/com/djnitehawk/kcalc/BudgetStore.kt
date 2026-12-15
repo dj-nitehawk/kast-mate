@@ -55,6 +55,8 @@ data class Category(val id: String, val name: String, val allocated: Long, val i
  * [tracked], so it's never [over].
  */
 data class CategorySpend(val category: Category, val spent: Long, val expenses: List<Expense>) {
+    constructor(category: Category, expenses: List<Expense>) : this(category, expenses.sumOf { it.cents }, expenses)
+
     val left get() = category.allocated - spent
     val tracked get() = category.allocated == 0L
     val over get() = !tracked && left < 0
@@ -210,10 +212,7 @@ class BudgetStore private constructor(context: Context) {
     ): CategoryBreakdown {
         val counted = periodExpenses(today, payday)
         val byCategory = counted.groupBy { it.category }
-        val spends = categories.map { c ->
-            val list = byCategory[c.id].orEmpty()
-            CategorySpend(c, list.sumOf { it.cents }, list)
-        }
+        val spends = categories.map { CategorySpend(it, byCategory[it.id].orEmpty()) }
         val ids = categories.mapTo(HashSet()) { it.id }
         val uncategorized = counted.filter { it.category !in ids }
         return CategoryBreakdown(spends, uncategorized, balance - spends.sumOf { maxOf(0, it.left) })
