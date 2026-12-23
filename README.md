@@ -73,7 +73,9 @@ Google Play services and a [configured build](BUILDING.md#google-drive-backup) a
 
 - Choose the currency you're spending in (over 40, from euros and yen to baht and rupees) and enter an amount, or
   tap a quick amount button.
-- **Card** shows what a purchase will cost in USD. **ATM** also adds the ATM's own fee (shown on its screen before you
+- **Card** shows what a purchase will cost in USD. Tap the USD total, enter what you want to spend including fees,
+  and tap **Save** to update the local amount.
+- **ATM** also adds the ATM's own fee (shown on its screen before you
   confirm) and splits large amounts into several withdrawals when they're over the per-withdrawal limit.
 - Set your KAST plan's fees and limits once in ⋮ > **Fee Settings**. Both tabs use them.
 - Tip: when an ATM or card terminal offers to charge you in USD, decline and pay in the local currency.

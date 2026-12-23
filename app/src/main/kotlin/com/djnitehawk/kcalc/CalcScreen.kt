@@ -1,5 +1,6 @@
 package com.djnitehawk.kcalc
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,9 +41,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -59,6 +63,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlin.math.roundToLong
 
 private const val VISA_CALCULATOR_URL =
     "https://www.visa.co.uk/support/consumer/travel-support/exchange-rate-calculator.html"
@@ -100,7 +105,7 @@ fun CalcScreen(store: CalcStore, mode: CalcMode, title: String, modifier: Modifi
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            CostCard(store.cost(mode))
+            CostCard(store, mode)
             RateSection(store)
             Text(
                 "Estimate only. KAST may change fees; the KAST app shows the final amount. " +
@@ -219,11 +224,26 @@ private fun chipLabel(amount: Long) = when {
 }
 
 @Composable
-private fun CostCard(cost: Cost) {
+private fun CostCard(store: CalcStore, mode: CalcMode) {
+    val cost = store.cost(mode)
+    val total = cost.total
+    var editingTotal by rememberSaveable { mutableStateOf(false) }
+    val canEdit = mode == CalcMode.Purchase && total != null
+    if (editingTotal && total != null) {
+        PurchaseTotalDialog(store, total, onDismiss = { editingTotal = false })
+    }
+
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Taken from your KAST account", style = MaterialTheme.typography.labelLarge)
-            Text(cost.total?.let(::usd) ?: "—", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
+            Text(
+                total?.let(::usd) ?: "—",
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = if (canEdit) {
+                    Modifier.clickable(onClickLabel = "Edit USD total", role = Role.Button) { editingTotal = true }
+                } else Modifier,
+            )
             Text(
                 cost.note,
                 style = MaterialTheme.typography.bodyMedium,
@@ -235,6 +255,48 @@ private fun CostCard(cost: Cost) {
             }
         }
     }
+}
+
+@Composable
+private fun PurchaseTotalDialog(store: CalcStore, total: Double, onDismiss: () -> Unit) {
+    val initialCents = rememberSaveable { (total * 100).roundToLong() }
+    var amount by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(openingValue(moneyInputText(initialCents)))
+    }
+    val focusRequester = remember { FocusRequester() }
+    val cents = parseMoney(amount.text)
+    // An unchanged total can lose local precision or pick up a rate refresh while the dialog is open.
+    val changed = cents != initialCents
+    val local = if (changed) cents?.let(store::purchaseAmount) else store.amount
+
+    fun save() {
+        if (local == null) return
+        if (changed) store.updateAmount(local)
+        onDismiss()
+    }
+
+    CompactAlertDialog(
+        onDismissRequest = onDismiss,
+        title = "Edit Card Total",
+        confirmButton = { TextButton(onClick = ::save, enabled = local != null) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MoneyField(
+                amount,
+                { amount = it },
+                label = "USD including fees",
+                isError = cents != null && local == null,
+                imeAction = ImeAction.Done,
+                keyboardActions = KeyboardActions(onDone = { save() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+            )
+            if (cents != null && local == null) {
+                Text("Enter a higher total to cover fees.", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
 }
 
 @Composable

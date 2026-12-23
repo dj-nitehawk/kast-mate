@@ -264,6 +264,51 @@ class CalcStoreTest : AppTest() {
     }
 
     @Test
+    fun purchaseAmountReversesFeesAndPrefersTheLargerPurchaseAtTheCutoff() {
+        val s = storeWithRate()
+        assertEquals("29,411.76", s.purchaseAmount(10_000))
+        assertEquals("3,000", s.purchaseAmount(1_030))
+        assertEquals("7,467.65", s.purchaseAmount(2_549))
+        assertEquals("7,500", s.purchaseAmount(2_550))
+        assertEquals("7,514.71", s.purchaseAmount(2_555))
+
+        s.updateFees(Fees(currencyPct = 4.0, smallPurchase = 0.25))
+        assertEquals("3,000", s.purchaseAmount(1_065))
+        assertEquals("7,500", s.purchaseAmount(2_600))
+        assertNull(s.purchaseAmount(25))
+        assertNull(s.purchaseAmount(0))
+    }
+
+    @Test
+    fun roundingAtTheCutoffDoesNotTriggerTheSmallPurchaseFee() {
+        val s = storeWithRate(freshRate(300.0001))
+        val amount = s.purchaseAmount(2_550)!!
+        assertEquals("7,500.01", amount)
+        s.updateAmount(amount)
+        assertEquals("$25.50", usd(s.cost(CalcMode.Purchase).total!!))
+    }
+
+    @Test
+    fun onlyTheSmallerPurchaseMayReproduceTheEnteredTotal() {
+        val s = store()
+        s.selectCurrency(Currency.GBP)
+        assertTrue(s.useManualRate("0.77"))
+        val amount = s.purchaseAmount(2_552)!!
+        assertEquals("19.19", amount)
+        s.updateAmount(amount)
+        assertEquals("$25.52", usd(s.cost(CalcMode.Purchase).total!!))
+    }
+
+    @Test
+    fun purchaseAmountUsesTheSelectedCurrencyAndItsPrecision() {
+        val s = store()
+        assertNull(s.purchaseAmount(10_000))
+        s.selectCurrency(Currency.JPY)
+        assertTrue(s.useManualRate("162"))
+        assertEquals("15,882", s.purchaseAmount(10_000))
+    }
+
+    @Test
     fun purchaseEffectiveRateUsesTheCurrencysPrecision() {
         val s = storeWithRate()
         s.selectCurrency(Currency.EUR)

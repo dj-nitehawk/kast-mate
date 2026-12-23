@@ -22,6 +22,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToLong
 
 /** Visa rates older than this are fetched again automatically. Manual rates are replaced at any time. */
@@ -282,6 +283,32 @@ class CalcStore(
             CalcMode.Atm -> atmCost(local, parseNumber(bankFee), r, fees, currency)
             CalcMode.Purchase -> purchaseCost(local, r, fees, currency)
         }
+    }
+
+    /** Local purchase amount for a USD total including fees, or null if it buys nothing. */
+    fun purchaseAmount(cents: Long): String? {
+        val r = rate?.value ?: return null
+        val total = cents / 100.0
+        val multiplier = 1 + fees.currencyPct / 100
+        fun local(usd: Double) = currency.formatInput(usd / multiplier * r)
+        fun matches(amount: Double) = (purchaseCost(amount, r, fees, currency).total!! * 100).roundToLong() == cents
+
+        val regular = local(total)
+        val amount = parseNumber(regular)
+        val small = if (total > fees.smallPurchase) local(total - fees.smallPurchase) else null
+        val smallAmount = small?.let(::parseNumber) ?: 0.0
+        if (amount / r >= SMALL_PURCHASE_USD) {
+            // Both purchases can fit near $25. Prefer the larger unless only the smaller matches to the cent.
+            if (smallAmount > 0 && smallAmount / r < SMALL_PURCHASE_USD && !matches(amount) && matches(smallAmount)) {
+                return small
+            }
+            return regular
+        }
+
+        // Rounding down can put a $25 purchase just below the cutoff. Try one local unit higher.
+        val next = amount + 10.0.pow(-currency.decimals)
+        if (next / r >= SMALL_PURCHASE_USD && matches(next)) return currency.formatInput(next)
+        return small.takeIf { smallAmount > 0 }
     }
 
     /**

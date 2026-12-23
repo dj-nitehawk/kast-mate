@@ -1,5 +1,6 @@
 package com.djnitehawk.kcalc
 
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -124,9 +126,73 @@ class CalcScreenTest : ComposeTest() {
     }
 
     @Test
+    fun editCardTotalUpdatesTheLocalAmountOnlyOnSave() {
+        show()
+        val local = compose.onNodeWithText("Amount in LKR")
+        local.performTextReplacement("30,000")
+        compose.onNodeWithText("$102.00").performClick()
+        val total = compose.onNodeWithText("USD including fees")
+        total.assertTextContains("102.00").performTextReplacement("100")
+        assertEquals("30,000", calc.amount)
+        compose.onNodeWithText("Save").performClick()
+        local.assertTextContains("29,411.76")
+        compose.onNodeWithText("$100.00").assertIsDisplayed()
+
+        compose.onNodeWithText("$100.00").performClick()
+        total.performTextReplacement("10.30")
+        compose.onNodeWithText("Cancel").performClick()
+        local.assertTextContains("29,411.76")
+    }
+
+    @Test
+    fun cardTotalRequiresEnoughForTheFeeAndAcceptsKeyboardDone() {
+        show()
+        val local = compose.onNodeWithText("Amount in LKR")
+        local.performTextReplacement("")
+        compose.onNodeWithText("$0.00").performClick()
+        val total = compose.onNodeWithText("USD including fees")
+        total.performTextReplacement("0.10")
+        total.performImeAction()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        total.performTextReplacement("10.30")
+        total.performImeAction()
+        local.assertTextContains("3,000")
+        compose.onNodeWithText("$10.30").assertIsDisplayed()
+    }
+
+    @Test
+    fun savingUnchangedCardTotalPreservesTheExactLocalAmount() {
+        show()
+        compose.onNodeWithText("Amount in LKR").performTextReplacement("30,000.01")
+        compose.onNodeWithText("$102.00").performClick()
+        compose.onNodeWithText("Save").performClick()
+        assertEquals("30,000.01", calc.amount)
+    }
+
+    @Test
+    fun unchangedTotalCanRoundToTheFeeAlone() {
+        show()
+        compose.onNodeWithText("Amount in LKR").performTextReplacement("1")
+        compose.onNode(hasText("$0.10") and hasClickAction()).performClick()
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        assertEquals("1", calc.amount)
+    }
+
+    @Test
+    fun rateChangeWhileEditingDoesNotTurnAnUnchangedTotalIntoAnEdit() {
+        show()
+        compose.onNodeWithText("Amount in LKR").performTextReplacement("30,000")
+        compose.onNodeWithText("$102.00").performClick()
+        compose.runOnIdle { calc.useManualRate("310") }
+        compose.onNodeWithText("Save").performClick()
+        assertEquals("30,000", calc.amount)
+    }
+
+    @Test
     fun atmCostCardWithBankFee() {
         show(CalcMode.Atm)
         compose.onNodeWithText("ATM Withdrawal").assertIsDisplayed()
+        compose.onNodeWithText(usd(calc.cost(CalcMode.Atm).total!!)).assertHasNoClickAction()
         compose.onNodeWithText("Shown on screen before you confirm.").assertIsDisplayed()
         compose.onNodeWithText("Amount in LKR").performTextReplacement("300000")
         compose.onNodeWithText("ATM bank's own fee (LKR, per withdrawal)").performTextReplacement("600")

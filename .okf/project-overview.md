@@ -44,7 +44,8 @@ The user-visible name is **KASTmate** (launcher label, README, release APK name)
   choice), or while a pick is unsaved. Each category's icon is detected from its name by a keyword table
   (`CategoryIcon.kt`; no match shows a letter badge) unless the user picked one in the dialog.
 - **ATM / Card tabs**: estimate a KAST card ATM withdrawal or purchase cost in USD. Both tabs share one `CalcStore`
-  (currency, amount, bank fee, exchange rate, fee settings).
+  (currency, amount, bank fee, exchange rate, fee settings). Editing the Card total converts USD including fees
+  back into the shared local amount. When the small-purchase fee allows two amounts, prefer the larger one.
 - **KAST notification import**: a `NotificationListenerService` reads notifications from the KAST app and posts an
   "Add expense?" prompt with Add / Ignore actions. Enabled from Budget ⋮ > "KAST Notifications".
 - **Backup & Restore** (Budget ⋮): opt-in manual or daily backup of both ledgers and calculator data to one private
