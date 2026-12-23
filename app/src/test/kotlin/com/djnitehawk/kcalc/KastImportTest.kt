@@ -93,6 +93,64 @@ class KastImportTest : AppTest() {
     }
 
     @Test
+    fun promptsForAnAmountFollowedByUsd() {
+        val text = "8.42 USD spent at Test Cafe"
+        val sbn = sbn(text, bigText = text)
+        listener.onNotificationPosted(sbn)
+
+        assertEquals(1, posted.size)
+        val prompt = prompt(promptId(842, "Test Cafe", sbn))
+        assertEquals("Add $8.42 expense?", prompt.extras.getCharSequence(Notification.EXTRA_TITLE))
+        assertEquals("Test Cafe", prompt.extras.getCharSequence(Notification.EXTRA_TEXT))
+    }
+
+    @Test
+    fun acceptsCurrencyAndWordingVariations() {
+        val purchases = listOf(
+            sbn("  usd\u00a01,234.56   SPENT at Test Cafe  "),
+            sbn("You spent US$1,234.56 at Test Cafe"),
+            sbn("Card purchase", title = "Spent 1,234.56 USD at Test Cafe"),
+            sbn("Card purchase", bigText = "Details\n1,234.56 $ spent at Test Cafe"),
+        )
+        for (purchase in purchases) {
+            listener.onNotificationPosted(purchase)
+            assertNotNull(prompt(promptId(123_456, "Test Cafe", purchase)))
+        }
+    }
+
+    @Test
+    fun preservesSpacesInsideTheMerchantName() {
+        val merchant = "Refund\u00a0Cafe"
+        val purchase = sbn("8.42\u202fUSD spent at $merchant")
+        listener.onNotificationPosted(purchase)
+
+        assertNotNull(prompt(promptId(842, merchant, purchase)))
+    }
+
+    @Test
+    fun ignoresRefundsAndDeclinesAcrossNotificationFields() {
+        listener.onNotificationPosted(sbn("8.42 USD spent at Store", title = "Purchase declined"))
+        listener.onNotificationPosted(sbn("Card update", bigText = "Refund for\n$8.42 spent at Store"))
+        listener.onNotificationPosted(sbn("Transaction reversed", title = "You spent $8.42 at Store"))
+        assertTrue(posted.isEmpty())
+    }
+
+    @Test
+    fun ignoresUnrelatedOrAmbiguousPurchases() {
+        listOf(
+            "8.42 EUR spent at Store",
+            "8.42 spent at Store",
+            "Refund for $8.42 spent at Store",
+            "You spent CAD 8.42 at Store",
+            "1,23 USD spent at Store",
+            "8.421 USD spent at Store",
+            "8.42 USD spent at  ",
+        ).forEach { listener.onNotificationPosted(sbn(it)) }
+        listener.onNotificationPosted(sbn("8.42 USD", bigText = "spent at Store"))
+        assertTrue(posted.isEmpty())
+    }
+
+    @Test
     fun parsesThousandsWholeDollarsAndPadding() {
         val big = sbn("$1,234.56 spent at Store")
         val whole = sbn("$8 spent at  Cafe  ")

@@ -74,8 +74,12 @@ Resources: `app/src/main/res/` (drawables, adaptive launcher icon in `mipmap-any
 - `BudgetStore` is a process-wide singleton (`BudgetStore.get(context)`) so expenses added from notification actions
   show up in the open UI. `CalcStore` is created per activity with `lifecycleScope` for rate fetches
   and shared by all three tabs.
-- KAST import flow: `KastListener` matches `"$<amount> spent at <merchant>"` in `com.kastfinance.app`
-  notifications (skipping $0 and amounts past `isMoneyInput`'s cap), records a pending prompt id, and posts the prompt. Add goes to `MainActivity`; Ignore and swipe-dismiss go to `ExpensePromptReceiver`. Both paths run
+- KAST import flow: `KastListener` checks complete lines in the text, expanded text and title of
+  `com.kastfinance.app` notifications for USD purchases such as `8.12 USD spent at MERCHANT`,
+  `$8.12 spent at MERCHANT` or `You spent USD 8.12 at MERCHANT`. Separate lines indicating a refund,
+  reversal or failed purchase suppress the prompt. It skips $0 and amounts past `isMoneyInput`'s cap,
+  records a pending prompt id and posts the prompt. Add goes to `MainActivity`.
+  Ignore and swipe-dismiss go to `ExpensePromptReceiver`. Both paths run
   `handleExpensePrompt`, which also dismisses KAST's notification through `KastListener.cancelKast` (only a
   connected listener can cancel another app's notifications, so it's skipped while unbound).
 

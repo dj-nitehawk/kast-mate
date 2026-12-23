@@ -22,8 +22,30 @@ private const val EXTRA_TIME = "time"
 private const val EXTRA_KEY = "key"
 private const val LAST_POST_TIME = "lastPostTime"
 
-/** Matches e.g. "$8.12 spent at UBER EATS" in a KAST transaction notification. */
-private val spentPattern = Regex("""\$([\d,]+(?:\.\d{1,2})?) spent at (.+)""")
+private const val SPACE = """[\s\p{Zs}]"""
+private const val AMOUNT = """(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?"""
+private const val USD = """(?:USD|US\$|\$)"""
+private const val USD_AMOUNT = """(?:$USD$SPACE*($AMOUNT)|($AMOUNT)$SPACE*$USD)"""
+private val spentPatterns = listOf(
+    Regex("""$USD_AMOUNT$SPACE+spent$SPACE+at$SPACE+(.+)""", RegexOption.IGNORE_CASE),
+    Regex("""(?:you$SPACE+)?spent$SPACE+$USD_AMOUNT$SPACE+at$SPACE+(.+)""", RegexOption.IGNORE_CASE),
+)
+private val nonPurchase = Regex("""\b(?:refund(?:ed)?|reversal|reversed|declined|failed)\b""", RegexOption.IGNORE_CASE)
+
+private fun purchaseIn(notification: Notification): MatchResult? {
+    val lines = sequenceOf(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_TITLE)
+        .mapNotNull { notification.extras.getCharSequence(it) }
+        .flatMap { it.lineSequence() }
+    var purchase: MatchResult? = null
+    for (line in lines) {
+        val text = line.trim()
+        val match = spentPatterns.firstNotNullOfOrNull { it.matchEntire(text) }
+        // A separate status line can invalidate the purchase. Don't scan the merchant for status words.
+        if (match == null && nonPurchase.containsMatchIn(text)) return null
+        if (purchase == null) purchase = match
+    }
+    return purchase
+}
 
 /**
  * A KAST notification, or a test one posted over adb with
@@ -67,13 +89,11 @@ class KastListener : NotificationListenerService() {
         if (sbn.postTime > state.getLong(LAST_POST_TIME, 0)) {
             state.edit().putLong(LAST_POST_TIME, sbn.postTime).apply()
         }
-        val extras = sbn.notification.extras
-        val text = listOf(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT)
-            .joinToString("\n") { extras.getCharSequence(it)?.toString().orEmpty() }
-        val match = spentPattern.find(text) ?: return
+        val (afterCurrency, beforeCurrency, merchant) = purchaseIn(sbn.notification)?.destructured ?: return
+        val amount = afterCurrency.ifEmpty { beforeCurrency }.replace(",", "")
         // Past isMoneyInput's cap the cents would overflow, and $0 has nothing to add.
-        val cents = match.groupValues[1].replace(",", "").takeIf(::isMoneyInput)?.let(::parseMoney)?.takeIf { it > 0 } ?: return
-        promptExpense(cents, match.groupValues[2].trim(), sbn.postTime, sbn.key)
+        val cents = amount.takeIf(::isMoneyInput)?.let(::parseMoney)?.takeIf { it > 0 } ?: return
+        promptExpense(cents, merchant, sbn.postTime, sbn.key)
     }
 
     private fun promptExpense(cents: Long, description: String, time: Long, key: String) {

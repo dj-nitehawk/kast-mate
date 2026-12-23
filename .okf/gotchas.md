@@ -37,8 +37,8 @@ tags: [gotcha, maintain]
   prompt (Android resets `postTime` on every post, so don't hash it). Answered ids are forgotten, so a repost after
   Add / Ignore prompts again (owner choice). The Add `PendingIntent` targets `MainActivity` with
   `NEW_TASK | SINGLE_TOP`, so it arrives via `onNewIntent` when the app is open.
-- `KastListener` depends on KAST's package name and notification text format (`$8.12 spent at MERCHANT`). If KAST
-  changes either, import silently stops.
+- If import silently stops, check the [KAST package and message formats](project-overview.md#architecture).
+  `lastPostTime` advances even for unrecognized messages, so a parser fix won't replay an already seen purchase.
 - The OEM's clear-all (OxygenOS "oneclick") kills `KastListener` too, and Android restarts it with a backoff;
   notifications posted meanwhile never reach `onNotificationPosted`. `onListenerConnected` catches up on active KAST
   notifications newer than `lastPostTime`, which also keeps answered ones still in the shade from prompting again.
