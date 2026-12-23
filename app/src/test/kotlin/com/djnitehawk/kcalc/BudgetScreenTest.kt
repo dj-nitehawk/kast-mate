@@ -29,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
@@ -623,7 +624,9 @@ class BudgetScreenTest : ComposeTest() {
             compose.onAllNodesWithText(expected, substring = true).onFirst().assertExists()
         }
 
-        compose.onNodeWithContentDescription("Hide weekly breakdown", useUnmergedTree = true).performClick()
+        compose.onNodeWithContentDescription("Hide weekly breakdown", useUnmergedTree = true)
+            .performScrollTo()
+            .performClick()
         compose.onNodeWithContentDescription("Show weekly breakdown").assertExists()
     }
 

@@ -51,6 +51,8 @@ tags: [gotcha, maintain]
 - The balance card's chevron merges into the card's clickable node, and a click on that merged node lands at the
   card's center, often on a breakdown tile (tapping one filters the log). Tests collapse the card with
   `onNodeWithContentDescription("Hide …", useUnmergedTree = true)` so the tap hits the chevron itself.
+  Call `performScrollTo()` before tapping it. As more weeks start, their taller progress tiles can push the
+  chevron off-screen.
 
 ## When to update OKF
 Evaluate OKF (per [AGENTS.md](../AGENTS.md)) when a change touches:
